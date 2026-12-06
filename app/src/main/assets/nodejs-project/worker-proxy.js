@@ -212,6 +212,7 @@ async function loadWorker() {
   }
   const workerPath = path.join(projectDir, variantDir, 'worker.js');
   const workerUrl = pathToFileURL(workerPath).href;
+  require('./app-ass-export.js').installAssExport(path.join(projectDir, variantDir));
   const mod = await import(workerUrl);
   const coreHandler = typeof mod.handleRequestWithTrace === 'function' ? mod.handleRequestWithTrace : mod.handleRequest;
   if (typeof coreHandler !== 'function') {
@@ -219,8 +220,9 @@ async function loadWorker() {
   }
   const coreDir = path.join(projectDir, variantDir);
   await require('./app-proxy-routing.js').bindCoreSourceContext(coreDir);
+  const recordsHandler = require('./app-request-records.js').wrapRequestRecordDurations(coreHandler, coreDir);
   handleRequest = require('./app-url-metadata.js').wrapUrlMetadata(
-    require('./app-series-refresh.js').wrapSeriesRefresh(coreHandler, coreDir, mod.handleRequestWithTrace && mod.handleRequest),
+    require('./app-series-refresh.js').wrapSeriesRefresh(recordsHandler, coreDir, mod.handleRequestWithTrace && mod.handleRequest),
     coreDir);
   for (const globalsRel of ['configs/globals.js', 'config/globals.js']) {
     try {
@@ -250,6 +252,8 @@ async function initializeFavoriteScheduler() {
   }
 }
 
+const requestControllers = new Map();
+
 async function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
 
@@ -260,6 +264,10 @@ async function handleMessage(msg) {
     return;
   }
 
+  if (msg.type === 'cancelRequest') {
+    requestControllers.get(msg.id)?.abort();
+    return;
+  }
   if (msg.type === 'cancelSourceProbe') {
     sourceProbes.get(msg.id)?.abort();
     return;
@@ -281,6 +289,8 @@ async function handleMessage(msg) {
   if (msg.type !== 'request') return;
 
   const id = msg.id;
+  const controller = new AbortController();
+  requestControllers.set(id, controller);
   try {
     const url = String(msg.url || '');
     const method = String(msg.method || 'GET').toUpperCase();
@@ -292,14 +302,15 @@ async function handleMessage(msg) {
     }
 
     const body = msg.body ? Buffer.from(msg.body) : undefined;
-    const req = new Request(url, { method, headers, body });
+    const req = new Request(url, { method, headers, body, signal: controller.signal });
     const clientIp = String(msg.clientIp || '');
 
     const shouldQuietCoreLogs = _isQuietCoreLogRequest(url, clientIp);
     const quietLogStart = shouldQuietCoreLogs ? _quietLogScanStartHint() : 0;
     let res;
     try {
-      res = await handleRequest(req, process.env, 'node', clientIp);
+      res = await require('./app-ass-export.js').requestSignals.run(controller.signal,
+        () => handleRequest(req, process.env, 'node', clientIp));
     } finally {
       if (_isFavoriteMutationRequest(url, method)) {
         await favoriteSchedulerSync();
@@ -335,6 +346,8 @@ async function handleMessage(msg) {
       id,
       error: e?.stack || e?.message || String(e),
     });
+  } finally {
+    requestControllers.delete(id);
   }
 }
 
@@ -347,6 +360,7 @@ async function main() {
     try { favoriteSchedulerStop(); } catch {}
     appOutboundBridge.stop();
     for(const controller of sourceProbes.values())controller.abort();
+    for (const controller of requestControllers.values()) controller.abort();
   });
 }
 

@@ -156,6 +156,13 @@ assert.equal(typeof chunk.$danmakus[0].DMID, 'string');
 assert(chunk.$danmakus[0].DMID.length > 0);
 assert.equal(db.listChunks().length, 1);
 
+const { AssTransformerLikePluginConfigurator } = await importRuntimePackage('@dan-uni/dan-any-ext-ass');
+const ass = await chunk.plugin(AssTransformerLikePluginConfigurator({
+  font: '25px sans-serif',
+  measureText: text => ({ width: text.length * 25 }),
+}, { substyle: { includeRaw: false } }));
+assert.match(ass, /^Dialogue: [^,]*,0:00:01\.00,.*smoke-content/m);
+
 const { ConverterFactory } = await importRuntimePackage('opencc-js/core');
 const { default: simplifiedToTraditionalCharacters } =
   await importRuntimePackage('opencc-js/dict/STCharacters');

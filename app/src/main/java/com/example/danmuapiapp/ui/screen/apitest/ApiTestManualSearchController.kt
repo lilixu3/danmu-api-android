@@ -263,7 +263,7 @@ internal class ApiTestManualSearchController(
         anime: DownloadAnimeCandidate,
         episode: DownloadEpisodeCandidate
     ) {
-        if (isLoadingManualDanmu) return
+        if (isLoadingManualDanmu || episode.unavailable) return
 
         if (manualSelectedEpisode != episode) manualResult = null
         manualSelectedEpisode = episode
@@ -297,7 +297,7 @@ internal class ApiTestManualSearchController(
                 url = primaryUrl
             )
             val usedSourceUrlFallback = !isDirectUrlEpisode &&
-                sourceUrl.isNotBlank() &&
+                sourceUrl.isNotBlank() && !sourceUrl.startsWith("hongguo:v1:") &&
                 primaryResult.isFailure
             val result = if (usedSourceUrlFallback) {
                 val fallbackUrl = "$base/api/v2/comment?url=${executor.urlEncode(sourceUrl)}&format=json&duration=true"

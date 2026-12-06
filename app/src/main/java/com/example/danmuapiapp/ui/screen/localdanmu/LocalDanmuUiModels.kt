@@ -78,10 +78,9 @@ internal fun localDanmuGroupResources(
     resources: List<LocalDanmuResource>,
     target: LocalDanmuResource
 ): List<LocalDanmuResource> {
-    val normalizedTitle = LocalDanmuResourceKey.normalizeKey(target.title)
     val normalizedType = LocalDanmuResourceKey.normalizeType(target.type)
     return resources.filter { resource ->
-        LocalDanmuResourceKey.normalizeKey(resource.title) == normalizedTitle &&
+        resource.title == target.title &&
             resource.year == target.year &&
             LocalDanmuResourceKey.normalizeType(resource.type) == normalizedType &&
             resource.season == target.season

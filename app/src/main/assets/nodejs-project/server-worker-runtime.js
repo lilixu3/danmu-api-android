@@ -206,7 +206,7 @@ function createServerWorkerRuntime(options) {
       const cancel = () => {
         if (!state.pending.delete(id)) return;
         cleanup();
-        if (payload.type === 'sourceProbe') postToWorker(state, { type: 'cancelSourceProbe', id });
+        postToWorker(state, { type: payload.type === 'sourceProbe' ? 'cancelSourceProbe' : 'cancelRequest', id });
         reject(signal?.reason || new Error('worker request cancelled'));
       };
       const cleanup = () => {
@@ -216,7 +216,7 @@ function createServerWorkerRuntime(options) {
       const timer = setTimeout(() => {
         state.pending.delete(id);
         cleanup();
-        if (payload.type === 'sourceProbe') postToWorker(state, { type: 'cancelSourceProbe', id });
+        postToWorker(state, { type: payload.type === 'sourceProbe' ? 'cancelSourceProbe' : 'cancelRequest', id });
         reject(new Error('worker request timeout'));
       }, timeoutMs);
 
@@ -269,20 +269,22 @@ function createServerWorkerRuntime(options) {
 
     let responseMessage;
     try {
-      responseMessage = await sendWorkerRequest(state, payload);
+      responseMessage = await sendWorkerRequest(state, payload, REQUEST_TIMEOUT_MS, req.signal);
     } catch (error) {
       const message = String(error?.message || '');
+      req.signal?.throwIfAborted();
+      const isAss = new URL(req.url, 'http://localhost').searchParams.get('format')?.toLowerCase() === 'ass';
       const retryable = Boolean(variantKey && info) && (
         message.includes('worker not ready') ||
         message.includes('worker exit') ||
-        message.includes('worker request timeout')
+        (!isAss && message.includes('worker request timeout'))
       );
       if (!retryable) throw error;
 
       log('Worker request failed, retry with respawn:', message);
       const next = await ensureActiveWorkerForVariant(variantKey, info, true);
       if (!next || !next.ready) throw error;
-      responseMessage = await sendWorkerRequest(next, payload);
+      responseMessage = await sendWorkerRequest(next, payload, REQUEST_TIMEOUT_MS, req.signal);
     }
 
     const responseHeaders = new Headers(responseMessage.headers || []);

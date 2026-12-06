@@ -65,4 +65,18 @@ class DanmuDownloadParsingTest {
 
         assertEquals("https://example.com/episode/2", episodes.single().sourceUrl)
     }
+
+    @Test
+    fun `ordinary core bangumi placeholders are unavailable in download and push`() {
+        val raw = """{"episodes":[
+            {"id":11,"title":"【hongguo】 第1集","url":"hongguo:v1:123:345:60"},
+            {"id":22,"title":"【hongguo】 第2集","url":"hongguo:v1:123:__unresolved__:0"},
+            {"id":33,"title":"【hongguo】 第3集","url":"hongguo:v1:123:v1_web:60"},
+            {"id":44,"title":"【hongguo】 第4集（视频ID待解析）"}]}"""
+        for (rows in listOf(parseEpisodeCandidates(raw), parsePushEpisodeCandidates(raw))) {
+            assertEquals(listOf(2, 4), rows.filter { it.unavailable }.map { it.episodeNumber })
+            assertEquals(listOf(1, 3), missingDownloadedEpisodes(rows, emptyList()).map { it.episodeNumber })
+        }
+    }
+
 }

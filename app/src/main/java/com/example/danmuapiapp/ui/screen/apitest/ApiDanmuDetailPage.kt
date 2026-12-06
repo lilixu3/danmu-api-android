@@ -43,7 +43,8 @@ import java.util.Locale
 @Composable
 internal fun ApiDanmuDetailPage(insight: DanmuInsight?, loading: Boolean, error: String?, onBack: () -> Unit,
     onRefresh: () -> Unit, onCopy: (String) -> Unit, onExport: (DanmuInsight) -> Unit,
-    apiUrl: (DanmuInsight) -> String, fileName: String = "") {
+    apiUrl: (DanmuInsight) -> String, fileName: String = "",
+    onFileFavorite: (() -> Unit)? = null, favoriteBusy: Boolean = false) {
     var search by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableIntStateOf(DanmuCommentFilter.All.ordinal) }
     var sources by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -84,6 +85,11 @@ internal fun ApiDanmuDetailPage(insight: DanmuInsight?, loading: Boolean, error:
                 LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 28.dp)) {
                     item("hero") {
                         DetailHero(insight, data.sourceKeys.size, fileName, onCopy, { onExport(insight) }, apiUrl(insight))
+                        if (insight.matchedFileName.isNotBlank() && onFileFavorite != null) {
+                            TextButton(onClick = onFileFavorite, enabled = !loading && !favoriteBusy) {
+                                Text("按此文件名收藏")
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                     }
                     item("stats") { DetailStats(insight, data.coloredCount); Spacer(Modifier.height(12.dp)) }

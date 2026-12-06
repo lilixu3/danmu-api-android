@@ -8,6 +8,9 @@ import com.example.danmuapiapp.domain.model.DownloadQueueStatus
 import com.example.danmuapiapp.domain.model.DownloadRecordStatus
 import com.example.danmuapiapp.domain.model.DownloadThrottleConfig
 import com.example.danmuapiapp.domain.repository.DanmuDownloadRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -221,23 +224,36 @@ internal class DownloadQueueRunner(
                         detail = startDetail
                     )
 
-                    val attemptResult = withContext(Dispatchers.IO) {
-                        downloadRepository.downloadEpisode(downloadInput) { progress, detail ->
-                            scope.launch {
-                                taskState.updateActiveTask(
-                                    detail = detail,
-                                    progress = progress.coerceIn(0f, 1f)
-                                )
-                                episodeStore.update(
-                                    episodeId = activeEpisodeId,
-                                    state = EpisodeDownloadState.Running,
-                                    progress = progress.coerceIn(0f, 1f),
-                                    detail = detail
-                                )
+                    // Stop an in-flight HTTP call while allowing a file already being saved to finish.
+                    val requestJob = Job(coroutineContext[Job])
+                    taskState.activeRequestJob = requestJob
+                    val attemptResult = try {
+                        withContext(Dispatchers.IO) {
+                            downloadRepository.downloadEpisode(downloadInput, requestJob) { progress, detail ->
+                                scope.launch {
+                                    taskState.updateActiveTask(
+                                        detail = detail,
+                                        progress = progress.coerceIn(0f, 1f)
+                                    )
+                                    episodeStore.update(
+                                        episodeId = activeEpisodeId,
+                                        state = EpisodeDownloadState.Running,
+                                        progress = progress.coerceIn(0f, 1f),
+                                        detail = detail
+                                    )
+                                }
                             }
                         }
+                    } catch (cancelled: CancellationException) {
+                        coroutineContext.ensureActive()
+                        if (!taskState.cancelRequested) throw cancelled
+                        break
+                    } finally {
+                        requestJob.complete()
+                        taskState.activeRequestJob = null
                     }
                     finalResult = attemptResult
+                    if (taskState.cancelRequested) break
 
                     val rawDetail = attemptResult.fold(
                         onSuccess = { output ->

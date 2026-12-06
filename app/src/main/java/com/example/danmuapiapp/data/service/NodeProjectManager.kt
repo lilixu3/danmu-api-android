@@ -49,6 +49,9 @@ object NodeProjectManager {
         "brotli" to "1.3.3",
         "base64-js" to "1.5.1",
         "@dan-uni/dan-any" to "2.3.9",
+        "@dan-uni/dan-any-ext-ass" to "2.2.3",
+        "@bokuweb/zstd-wasm" to "0.0.27",
+        "base16384" to "1.0.0",
         "opencc-js" to "1.4.1"
     )
     private val runtimeDependencySentinelFiles = mapOf(
@@ -65,6 +68,9 @@ object NodeProjectManager {
         "brotli" to listOf("decompress.js", "dec/dictionary-data.js"),
         "base64-js" to listOf("index.js"),
         "@dan-uni/dan-any" to listOf("dist/adapters.mjs", "dist/core/main/pure.mjs"),
+        "@dan-uni/dan-any-ext-ass" to listOf("dist/index.js"),
+        "@bokuweb/zstd-wasm" to listOf("dist/common/index.node.js", "dist/common/zstd.wasm"),
+        "base16384" to listOf("lib/index.js"),
         "opencc-js" to listOf(
             "dist/esm-lib/core.js",
             "dist/esm-lib/dict/STCharacters.js",
@@ -105,13 +111,17 @@ object NodeProjectManager {
         "data-uri-to-buffer/dist/index.js",
         "brotli/package.json",
         "brotli/decompress.js",
-        "brotli/dec/dictionary-data.js"
+        "brotli/dec/dictionary-data.js",
+        "@dan-uni/dan-any-ext-ass/dist/index.js",
+        "@bokuweb/zstd-wasm/dist/common/index.node.js",
+        "@bokuweb/zstd-wasm/dist/common/zstd.wasm",
+        "base16384/lib/index.js"
     )
 
     internal fun hasRequiredRuntimeDependencyFiles(targetNodeModulesDir: File): Boolean {
         if (!targetNodeModulesDir.exists() || !targetNodeModulesDir.isDirectory) return false
         return requiredRuntimeDependencyFiles().all { relativePath ->
-            File(targetNodeModulesDir, relativePath).exists()
+            File(targetNodeModulesDir, relativePath).isFile
         }
     }
 

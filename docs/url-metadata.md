@@ -2,7 +2,7 @@
 
 链接匹配的海报、标题和分集由 App 维护，独立内核仓库无需修改。
 
-接口调试与弹幕下载的搜索框都支持直接粘贴视频链接：识别到 http(s) 链接时不再按片名搜索，改用下面的链接资料解析流程，下载时按原始链接请求弹幕。
+接口调试与弹幕下载的搜索框都支持直接粘贴视频链接：识别到 http(s) 链接时不再按片名搜索，改用下面的链接资料解析流程。
 
 ## 数据流
 
@@ -10,14 +10,14 @@
 2. 手动匹配请求现有 `/api/v2/search/anime?keyword=<url>&app_url_metadata=1`。
 3. App 的 `app-url-metadata.js` 扩展层先让所选内核处理原请求。只有 HTTP 成功且 `success=true` 的搜索响应才会追加 `appUrlMetadata`。直接模式和 Worker 模式使用相同扩展。
 4. 按 URL 的真实域名、视频 ID 和父剧集 ID 取资料，复用所选内核的来源方法和网络配置，不通过片名重新搜索。
-5. Android 校验扩展版本和请求地址，转换为携带独立地址的分集候选。进入列表定位原链接，选择其他分集时获取弹幕、下载和导出都使用该条目的地址。
+5. Android 校验扩展版本和请求地址，定位原链接对应的分集。读取、下载和导出弹幕时使用所选分集的播放地址或核心弹幕 ID。
 6. 远程服务、旧内核或来源接口缺少扩展能力时，回退到 Android 原生解析。资料不足时保留原链接。
 
 ## 返回约定
 
 `appUrlMetadata` 包含 `version=1`、`inputUrl`、`canonicalUrl`、`platformLabel`、`title`、`posterUrl`、`year`、`episodeTitle`、`episodeLabel`、`selectedEpisodeId`、`episodes`、`episodesComplete` 和 `notice`。
 
-每集携带 `id`、`title`、`url`、`number`、`label`、`group`、`posterUrl`。分集 ID 与播放地址绑定，不能用同一个原始分享链接代替所有分集地址。
+每集携带 `id`、`title`、`url`、`number`、`label`、`group`、`posterUrl`。通过核心弹幕 ID 访问的分集另带 `commentId`，`url` 为空。待解析分集带有 `unavailable=true`，保留原集号供列表展示。
 
 B站普通投稿仅将 `pages` 作为分P，忽略 UP 主 `ugc_season` 合集。番剧保留主分集和特别篇分组；`ep` 或 `p` 指定条目缺失时不选第一集，保留输入链接。`ss` 剧集页提供列表让用户选择。
 
@@ -36,7 +36,7 @@ B站普通投稿仅将 `pages` 作为分P，忽略 UP 主 `ugc_season` 合集。
 - 西瓜/抖音长视频：gid 对应来源 `getEpisodes`。
 - 埋堆堆：vodUuid 对应分集，保留每集 uuid。
 - 爱壹帆：mediaKey 对应分集，保留 episodeKey、videoId 和 videoType。
-- 红果：series ID 对应分集，保留每集 vid。
+- 红果按 series ID 加载分集。数字 vid 使用对应播放链接，`v1_…` 使用当前核心分配的弹幕 ID。核心返回 `__unresolved__` 或无法分配 ID 时，该集显示为待解析。
 - Animeko：Bangumi episode → subject → 分集。
 - 巴哈姆特：videoSn 对应详情和分集分组。
 

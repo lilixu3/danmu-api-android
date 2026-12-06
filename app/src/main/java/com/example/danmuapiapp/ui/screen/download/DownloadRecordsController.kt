@@ -39,15 +39,19 @@ internal class DownloadRecordsController(
                 val result = seriesRefresh.load(base, group.records, settings().matchMode)
                 val available = downloadRepository.availableDownloadRecordIds(group.records).getOrThrow()
                 val missing = missingDownloadedEpisodes(result.episodes, group.records, available)
+                val pending = result.episodes.count { it.unavailable }
                 if (missing.isEmpty()) {
-                    messages.operationMessage = if (result.confirmedFresh) {
+                    messages.operationMessage = if (pending > 0) {
+                        "《${group.title}》当前可下载集已齐，还有 $pending 集的视频 ID 待解析"
+                    } else if (result.confirmedFresh) {
                         "《${group.title}》源里共 ${result.episodes.size} 集，已经全部下载或导入本地"
                     } else {
                         "《${group.title}》当前集列表共 ${result.episodes.size} 集，未发现待下载集；尚未确认源端最新列表，请稍后重试"
                     }
                 } else {
                     recordsState.missingEpisodes = MissingEpisodesState(group.title, result.anime,
-                        missing, result.episodes.size - missing.size, result.episodes.size, result.way,
+                        missing, result.episodes.size - missing.size - pending, result.episodes.size,
+                        if (pending > 0) "${result.way} · $pending 集待解析" else result.way,
                         missing.map { it.episodeId }.toSet())
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }

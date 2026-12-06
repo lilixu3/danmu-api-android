@@ -317,14 +317,18 @@ class NodeProjectManagerRuntimeDependencyTest {
     }
 
     @Test
-    fun `Brotli 深层运行文件齐全时 node_modules 应视为可用`() {
+    fun `复用内置依赖需要 Brotli 和 ASS 的运行文件`() {
         val nodeModulesDir = Files.createTempDirectory("runtime-deps-brotli-complete").toFile()
         try {
             listOf(
                 "data-uri-to-buffer/dist/index.js",
                 "brotli/package.json",
                 "brotli/decompress.js",
-                "brotli/dec/dictionary-data.js"
+                "brotli/dec/dictionary-data.js",
+                "@dan-uni/dan-any-ext-ass/dist/index.js",
+                "@bokuweb/zstd-wasm/dist/common/index.node.js",
+                "@bokuweb/zstd-wasm/dist/common/zstd.wasm",
+                "base16384/lib/index.js"
             ).forEach { relativePath ->
                 nodeModulesDir.resolve(relativePath).apply {
                     parentFile?.mkdirs()
@@ -333,6 +337,8 @@ class NodeProjectManagerRuntimeDependencyTest {
             }
 
             assertTrue(NodeProjectManager.hasRequiredRuntimeDependencyFiles(nodeModulesDir))
+            nodeModulesDir.resolve("@bokuweb/zstd-wasm/dist/common/zstd.wasm").delete()
+            assertFalse(NodeProjectManager.hasRequiredRuntimeDependencyFiles(nodeModulesDir))
         } finally {
             nodeModulesDir.deleteRecursively()
         }

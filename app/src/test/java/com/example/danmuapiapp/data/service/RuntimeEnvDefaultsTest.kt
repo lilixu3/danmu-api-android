@@ -116,5 +116,9 @@ class RuntimeEnvDefaultsTest {
         assertTrue(template.contains("\nTENCENT_CONCURRENCY=100\n"))
         assertTrue(template.contains("\nIQIYI_CONCURRENCY=100\n"))
         assertTrue(template.contains("\nVOD_SERVERS=\n"))
+        val filter = "EPISODE_TITLE_FILTER"
+        assertTrue(template.lineSequence().any { it == "$filter=" })
+        assertEquals(listOf("$filter=花絮|预告"), RuntimeEnvDefaults.merge("$filter=花絮|预告\n", template)
+            .content.lineSequence().filter { it.startsWith("$filter=") }.toList())
     }
 }

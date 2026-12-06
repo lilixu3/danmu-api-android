@@ -78,7 +78,7 @@ class RequestRecordRepositoryImpl @Inject constructor(
     private fun fetchRemoteRecords(): RemoteRequestPage? {
         val runtime = RuntimeApiAccessResolver.resolve(context, runtimePrefs, DEFAULT_PORT)
         recordTokenPaths(runtime).forEach { tokenPath ->
-            val url = "http://127.0.0.1:${runtime.port}$tokenPath/api/reqrecords"
+            val url = "http://127.0.0.1:${runtime.port}$tokenPath/api/reqrecords?app_trace_duration=1"
             val records = runCatching {
                 val request = Request.Builder()
                     .url(url)
@@ -235,7 +235,7 @@ private fun buildRemoteId(
 }
 
 private fun readDurationMs(obj: JSONObject): Long? {
-    val keys = listOf("durationMs", "duration", "elapsedMs", "totalMs")
+    val keys = listOf("totalMs", "durationMs", "duration", "elapsedMs")
     keys.forEach { key ->
         val value = obj.optLong(key, Long.MIN_VALUE)
         if (value != Long.MIN_VALUE && value >= 0L) return value

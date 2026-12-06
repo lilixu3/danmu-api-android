@@ -263,6 +263,10 @@ class ApiTestViewModel @Inject constructor(
     fun toggleManualFavorite(baseUrl: String, currentQuery: String) =
         favoriteController.toggleManualFavorite(baseUrl, currentQuery)
 
+    fun addMatchedFileFavorite() {
+        autoMatchResult?.let(favoriteController::addFileFavorite)
+    }
+
     fun refreshFavorite(baseUrl: String, item: ApiTestFavoriteItem) =
         favoriteController.refreshFavorite(baseUrl, item)
 

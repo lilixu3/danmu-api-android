@@ -1,7 +1,9 @@
 package com.example.danmuapiapp.data.repository
 
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 
 internal fun copyDirectoryOrThrow(
     sourceDir: File,
@@ -17,6 +19,16 @@ internal fun copyDirectoryOrThrow(
     if (!cleanupBlock(sourceDir)) {
         throw IOException("无法清理目录: ${sourceDir.absolutePath}")
     }
+}
+
+// Keep extraction and activation on the same filesystem, including custom Download directories.
+internal fun <T> withDependencyStagingDirectory(coreDir: File, install: (File) -> T): T {
+    val directory = File(coreDir, ".dependencies-staging-${UUID.randomUUID()}")
+    if (!directory.mkdir()) throw IOException("无法创建依赖解压目录：$directory")
+    val cleanup = Closeable {
+        if (!directory.deleteRecursively()) throw IOException("无法清理解压目录：$directory")
+    }
+    return cleanup.use { install(directory) }
 }
 
 internal fun replaceInstalledCoreDependencies(
@@ -36,7 +48,7 @@ internal fun replaceInstalledCoreDependencies(
     val targetNodeModules = File(installedCoreDir, "node_modules")
     val backupNodeModules = File(
         installedCoreDir,
-        ".node_modules-backup-${System.currentTimeMillis()}"
+        ".node_modules-backup-${UUID.randomUUID()}"
     )
     val metadataNames = listOf(
         RuntimeDependencyPackProtocol.INSTALLED_MANIFEST_FILE,
@@ -48,51 +60,50 @@ internal fun replaceInstalledCoreDependencies(
     }
 
     fun moveDirectory(source: File, target: File) {
-        if (source.renameTo(target)) return
-        copyDirectoryOrThrow(source, target)
+        if (!source.renameTo(target)) {
+            throw IOException("无法移动核心依赖目录：$source -> $target")
+        }
     }
 
     var originalMoved = false
-    var keepBackup = false
+    var installed = false
     try {
         if (targetNodeModules.exists()) {
-            runCatching { backupNodeModules.deleteRecursively() }
             moveDirectory(targetNodeModules, backupNodeModules)
             originalMoved = true
         }
         moveDirectory(stagedNodeModules, targetNodeModules)
+        installed = true
 
         metadataNames.forEach { name ->
-            runCatching { File(installedCoreDir, name).delete() }
+            val target = File(installedCoreDir, name)
+            if (target.exists() && !target.delete()) throw IOException("无法替换依赖记录：$target")
             val stagedMetadata = File(stagingCoreDir, name)
             if (stagedMetadata.isFile) {
-                stagedMetadata.copyTo(File(installedCoreDir, name), overwrite = true)
+                stagedMetadata.copyTo(target)
             }
         }
         verifyInstalled()
         afterInstall()
-        runCatching { backupNodeModules.deleteRecursively() }
     } catch (error: Exception) {
-        runCatching { targetNodeModules.deleteRecursively() }
+        if (installed) runCatching { targetNodeModules.deleteRecursively() }
         if (originalMoved && backupNodeModules.exists()) {
             runCatching { moveDirectory(backupNodeModules, targetNodeModules) }
-                .onFailure { restoreError ->
-                    keepBackup = true
-                    error.addSuppressed(restoreError)
-                }
+                .onFailure(error::addSuppressed)
         }
-        metadataNames.forEach { name ->
-            val target = File(installedCoreDir, name)
-            runCatching { target.delete() }
-            previousMetadata[name]?.let { bytes ->
-                runCatching { target.writeBytes(bytes) }
+        if (installed) {
+            previousMetadata.forEach { (name, bytes) ->
+                val target = File(installedCoreDir, name)
+                runCatching {
+                    if (bytes != null) target.writeBytes(bytes)
+                    else if (target.exists() && !target.delete()) throw IOException("无法撤销依赖记录：$target")
+                }.onFailure(error::addSuppressed)
             }
         }
         throw error
-    } finally {
-        if (!keepBackup) {
-            runCatching { backupNodeModules.deleteRecursively() }
-        }
+    }
+    if (originalMoved && !backupNodeModules.deleteRecursively()) {
+        throw IOException("新依赖已安装，但旧依赖目录清理失败：$backupNodeModules")
     }
 }
 

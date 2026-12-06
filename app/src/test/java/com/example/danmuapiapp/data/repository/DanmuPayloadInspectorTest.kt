@@ -33,6 +33,8 @@ class DanmuPayloadInspectorTest {
                 """<?xml version="1.0"?><i><d p="1,1,25,1">a</d></i>""",
                 1
             ),
+            Triple(DanmuDownloadFormat.Ass,
+                "[Script Info]\n[Events]\nDialogue: 0,0:00:01.05,0:00:02.05,F1,,0,0,0,,测试", 1),
             Triple(
                 DanmuDownloadFormat.ArtplayerJson,
                 """{"danuni":{},"danmuku":[{"text":"a","time":1}]}""",
@@ -88,6 +90,15 @@ class DanmuPayloadInspectorTest {
         assertTrue(result.valid)
         assertTrue(result.warning.orEmpty().contains("XML 解析失败"))
         assertTrue(result.error.isBlank())
+    }
+
+    @Test
+    fun `ASS rejects a core JSON fallback but allows a valid empty subtitle`() {
+        val fallback = DanmuPayloadInspector.inspect("""{"comments":[]}""".toByteArray(), DanmuDownloadFormat.Ass)
+        assertFalse(fallback.valid)
+        val empty = DanmuPayloadInspector.inspect("[Script Info]\n[Events]".toByteArray(), DanmuDownloadFormat.Ass)
+        assertTrue(empty.valid)
+        assertEquals(0, empty.count)
     }
 
     @Test

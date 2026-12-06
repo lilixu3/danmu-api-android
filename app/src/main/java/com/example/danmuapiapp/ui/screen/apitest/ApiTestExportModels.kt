@@ -36,6 +36,7 @@ object ApiTestExportCatalog {
     val options: List<ApiTestExportOption> = listOf(
         ApiTestExportOption(DanmuDownloadFormat.Json, DanmuExportGroup.General, "通用 JSON"),
         ApiTestExportOption(DanmuDownloadFormat.Xml, DanmuExportGroup.General, "Bilibili XML（内置）"),
+        ApiTestExportOption(DanmuDownloadFormat.Ass, DanmuExportGroup.General, "ASS 字幕"),
         ApiTestExportOption(DanmuDownloadFormat.DdplayJson, DanmuExportGroup.Player, "弹弹Play JSON"),
         ApiTestExportOption(DanmuDownloadFormat.DplayerJson, DanmuExportGroup.Player, "DPlayer JSON"),
         ApiTestExportOption(DanmuDownloadFormat.ArtplayerJson, DanmuExportGroup.Player, "ArtPlayer JSON"),

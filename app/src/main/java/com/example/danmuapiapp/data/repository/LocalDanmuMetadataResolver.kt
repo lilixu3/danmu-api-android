@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.data.repository
 
+import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
 import com.example.danmuapiapp.domain.model.DanmuDownloadRecord
 import com.example.danmuapiapp.domain.model.LocalDanmuParseConfidence
 import com.example.danmuapiapp.domain.model.LocalDanmuType
@@ -16,8 +17,7 @@ import java.util.Locale
  */
 internal object LocalDanmuMetadataResolver {
 
-    private val knownExtensions = setOf("xml", "json", "ass", "ssa", "csv", "txt", "binpb", "zip",
-        "bili", "danuni", "artplayer", "baha", "ddplay", "dplayer", "vod")
+    private val extraFileExtensions = setOf("xml", "json", "ass", "ssa", "csv", "txt", "binpb", "zip")
     private val appTemplateRegex = Regex(
         "^(?<prefix>.+?)_E(?<ep>\\d{1,4})(?:_(?<rest>.+))?$",
         RegexOption.IGNORE_CASE
@@ -122,10 +122,7 @@ internal object LocalDanmuMetadataResolver {
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .toMutableList()
-        if (segments.lastOrNull()?.substringAfterLast('.')?.lowercase(Locale.ROOT) in setOf(
-                "xml", "json", "ass", "ssa", "csv", "txt", "binpb"
-            )
-        ) {
+        if (segments.lastOrNull() == normalizedFile) {
             segments.removeAt(segments.lastIndex)
         }
         val filteredSegments = segments.filterNot { segment ->
@@ -143,20 +140,26 @@ internal object LocalDanmuMetadataResolver {
                 cleaned.isNotBlank() && !isEpisodeFolder(segment)
             }
 
-        val appTemplate = appTemplateRegex.find(stripKnownExtension(normalizedFile))
+        val fileStem = stripFileExtension(normalizedFile)
+        val appTemplate = appTemplateRegex.find(fileStem)
         val templatePrefix = appTemplate?.groups?.get("prefix")?.value
         val templateEpisode = appTemplate?.groups?.get("ep")?.value?.toIntOrNull()
         val templateRest = appTemplate?.groups?.get("rest")?.value.orEmpty()
         val templateEpisodeTitle = cleanEpisodeTitle(templateRest)
 
         val filenameTitleCandidate = templatePrefix
-            ?: normalizedFile.substringBeforeEpisodeMarker()
-        val filenameTitle = cleanShowTitle(filenameTitleCandidate)
+            ?: fileStem.substringBeforeEpisodeMarker()
+        val sceneName = templatePrefix == null && filenameTitleCandidate != fileStem &&
+            filenameTitleCandidate.substringAfterLast('.').lowercase(Locale.ROOT) !in extraFileExtensions
+        val filenameTitle = cleanShowTitle(filenameTitleCandidate, normalizeSceneDots = sceneName)
 
-        val folderTitle = showFolder?.let(::cleanShowTitle).orEmpty()
-        val archiveTitle = archiveName
+        val archiveFile = archiveName?.substringAfterLast('/')
+        val folderTitle = showFolder?.let { folder ->
+            cleanShowTitle(if (folder == archiveFile) stripFileExtension(folder) else folder)
+        }.orEmpty()
+        val archiveTitle = archiveFile
             ?.let { Normalizer.normalize(it, Normalizer.Form.NFKC).substringAfterLast('/') }
-            ?.let(::cleanShowTitle)
+            ?.let { cleanShowTitle(stripFileExtension(it)) }
             .orEmpty()
         val extraContextTitle = contextName
             ?.let { Normalizer.normalize(it, Normalizer.Form.NFKC).substringAfterLast('/') }
@@ -264,18 +267,17 @@ internal object LocalDanmuMetadataResolver {
             val parsed = parseNumberToken(number)
             if (parsed != null && parsed > 0) {
                 season = parsed
-                value = value.removeRange(match.range)
+                value = value.substring(0, match.range.first).trimEnd('.', '_', ' ') + value.substring(match.range.last + 1)
                 break
             }
         }
         return cleanShowTitle(value) to season
     }
 
-    private fun cleanShowTitle(raw: String): String {
+    private fun cleanShowTitle(raw: String, normalizeSceneDots: Boolean = false): String {
         var value = Normalizer.normalize(raw, Normalizer.Form.NFKC)
             .replace('\\', '/')
             .substringAfterLast('/')
-        value = stripKnownExtension(value)
         value = value.replace(Regex("(?i)\\s*from\\s+.*$"), " ")
         value = value.replace(Regex("^\\s*(?:\\[[^\\]]*]|【[^】]*】)+\\s*"), " ")
         value = value.replace(Regex("【[^】]*】"), " ")
@@ -285,17 +287,11 @@ internal object LocalDanmuMetadataResolver {
         value = value.replace(trailingGroupRegex, " ")
         qualityTokens.forEach { value = it.replace(value, " ") }
         value = value.replace(Regex("\\[[A-Za-z0-9._ -]{1,24}]"), " ")
-        value = value.replace(Regex("[_]+"), " ")
-        if (value.contains(' ')) {
-            // Keep dots inside titles such as "Mr. Robot" when the name already has spaces.
-        } else {
-            value = value.replace('.', ' ')
-        }
+        if (normalizeSceneDots && !value.contains(' ')) value = value.replace('.', ' ')
         return value
             .replace(Regex("\\s+"), " ")
             .trim()
-            .trim('-', '_', '.', '—', '–', ' ', '[', ']', '【', '】', '(', ')', '（', '）')
-            .take(160)
+            .trim('-', '_', '—', '–', ' ', '[', ']', '【', '】', '(', ')', '（', '）')
     }
 
     private fun cleanEpisodeTitle(raw: String): String {
@@ -361,15 +357,11 @@ internal object LocalDanmuMetadataResolver {
         return parsed.takeIf { it in 1..999 }
     }
 
-    private fun stripKnownExtension(value: String): String {
-        var result = value
-        while (true) {
-            val dotIndex = result.lastIndexOf('.')
-            if (dotIndex <= 0 || dotIndex == result.lastIndex) return result
-            val extension = result.substring(dotIndex + 1).lowercase(Locale.ROOT)
-            if (extension !in knownExtensions) return result
-            result = result.substring(0, dotIndex)
-        }
+    private fun stripFileExtension(name: String): String {
+        val extension = DanmuDownloadFormat.fromFileName(name)?.extension
+            ?: name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in extraFileExtensions }
+            ?: return name
+        return if (name.endsWith(".$extension", ignoreCase = true)) name.dropLast(extension.length + 1) else name
     }
 
     private fun extractYear(text: String): Int? {

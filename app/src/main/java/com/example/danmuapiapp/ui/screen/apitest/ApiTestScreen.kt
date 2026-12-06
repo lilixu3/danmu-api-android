@@ -225,7 +225,10 @@ fun ApiTestScreen(onBack: () -> Unit, viewModel: ApiTestViewModel = hiltViewMode
         composable("detail/auto") {
             ApiDanmuDetailPage(viewModel.autoMatchResult, viewModel.isAutoMatching, viewModel.errorMessage,
                 back, { viewModel.runAutoMatch(base, fileName) }, copy,
-                onExport = { exportInsight = it }, apiUrl = { viewModel.danmuRequestUrl(base, it) }, fileName = fileName)
+                onExport = { exportInsight = it }, apiUrl = { viewModel.danmuRequestUrl(base, it) }, fileName = viewModel.autoMatchResult?.let { result ->
+                    result.matchedFileName.ifBlank { (result.exportTarget as? DanmuExportTarget.VideoUrl)?.url.orEmpty() }
+                }.orEmpty(),
+                onFileFavorite = viewModel::addMatchedFileFavorite, favoriteBusy = viewModel.favoriteOperation != null)
         }
         composable("detail/manual") {
             ApiDanmuDetailPage(viewModel.manualResult, viewModel.isLoadingManualDanmu, viewModel.errorMessage,

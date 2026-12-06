@@ -9,6 +9,7 @@ import com.example.danmuapiapp.domain.model.DanmuDownloadRecord
 import com.example.danmuapiapp.domain.model.DanmuDownloadTask
 import com.example.danmuapiapp.domain.model.DownloadDirectorySyncResult
 import kotlin.random.Random
+import kotlinx.coroutines.Job
 
 /**
  * 搜索页状态：来源地址、关键词、格式模板、候选动漫与剧集列表。
@@ -111,6 +112,7 @@ internal class DownloadTaskRuntimeState {
     var activeTaskDetail by mutableStateOf("")
     var activeTaskProgress by mutableFloatStateOf(0f)
     var cancelRequested by mutableStateOf(false)
+    var activeRequestJob: Job? = null
     var cancelRemainingTasks = false
     var requireQueuePreparationBeforeRun by mutableStateOf(false)
     val random = Random(System.currentTimeMillis())

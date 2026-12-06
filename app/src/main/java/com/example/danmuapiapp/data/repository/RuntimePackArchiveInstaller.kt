@@ -19,25 +19,10 @@ internal object RuntimePackArchiveInstaller {
         ) {
             throw IOException("依赖包大小或 SHA-256 校验失败")
         }
-        val tempParent = archive.parentFile
-            ?: throw IOException("依赖包缓存目录无效")
-        val unpackDir = File.createTempFile("runtime-pack-unpack-", "", tempParent).apply {
-            delete()
-            if (!mkdirs()) throw IOException("无法创建依赖包临时目录")
-        }
-        try {
+        withDependencyStagingDirectory(coreDir) { unpackDir ->
             extractArchive(archive, unpackDir)
-            val sourceNodeModules = File(unpackDir, "node_modules")
-            if (!sourceNodeModules.isDirectory) {
-                throw IOException("依赖包缺少 node_modules 目录")
-            }
-            installVerifiedFiles(
-                coreDir = coreDir,
-                sourceNodeModules = sourceNodeModules,
-                manifestBytes = manifestBytes
-            )
-        } finally {
-            runCatching { unpackDir.deleteRecursively() }
+            File(unpackDir, RuntimeDependencyPackProtocol.INSTALLED_MANIFEST_FILE).writeBytes(manifestBytes)
+            replaceInstalledCoreDependencies(unpackDir, coreDir) {}
         }
     }
 
@@ -83,34 +68,6 @@ internal object RuntimePackArchiveInstaller {
                 }
                 input.closeEntry()
             }
-        }
-    }
-
-    private fun installVerifiedFiles(
-        coreDir: File,
-        sourceNodeModules: File,
-        manifestBytes: ByteArray
-    ) {
-        val targetNodeModules = File(coreDir, "node_modules")
-        if (targetNodeModules.exists() && !targetNodeModules.deleteRecursively()) {
-            throw IOException("无法替换候选核心的本地 node_modules")
-        }
-        targetNodeModules.parentFile?.mkdirs()
-        val installed = sourceNodeModules.renameTo(targetNodeModules) ||
-            sourceNodeModules.copyRecursively(targetNodeModules, overwrite = true)
-        if (!installed) {
-            runCatching { targetNodeModules.deleteRecursively() }
-            throw IOException("无法安装候选核心依赖")
-        }
-        try {
-            File(coreDir, RuntimeDependencyPackProtocol.INSTALLED_MANIFEST_FILE)
-                .writeBytes(manifestBytes)
-            runCatching {
-                File(coreDir, RuntimeDependencyPackProtocol.LEGACY_INSTALLED_LOCK_FILE).delete()
-            }
-        } catch (error: Exception) {
-            runCatching { targetNodeModules.deleteRecursively() }
-            throw IOException("无法记录候选核心依赖版本", error)
         }
     }
 

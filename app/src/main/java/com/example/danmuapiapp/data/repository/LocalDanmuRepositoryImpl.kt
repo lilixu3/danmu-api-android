@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import javax.inject.Inject
@@ -115,7 +116,7 @@ class LocalDanmuRepositoryImpl @Inject constructor(
                 "refresh 开始: port=${access.port} tokenLen=${access.runtimeToken.length} 候选路径=${paths.size}"
             )
             try {
-                val resources = withTokenPaths(paths) { tokenPath ->
+                val snapshot = withTokenPaths(paths) { tokenPath ->
                     val (code, body) = transport.executeGet(
                         access,
                         tokenPath,
@@ -124,14 +125,14 @@ class LocalDanmuRepositoryImpl @Inject constructor(
                     if (code !in 200..299) {
                         throw transport.mapError(code, body, notFoundKind = LocalDanmuErrorKind.Unsupported)
                     }
-                    parseSnapshot(body).resources
+                    parseSnapshot(body, target)
                 }
                 AppDiagnosticLogger.i(
                     context,
                     "LocalDanmu",
-                    "refresh 成功: 资源 ${resources.size} 个"
+                    "refresh 成功: 资源 ${snapshot.resources.size} 个"
                 )
-                publishSnapshot(resources, target)
+                publishSnapshot(snapshot, target)
             } catch (error: LocalDanmuApiException) {
                 AppDiagnosticLogger.w(
                     context,
@@ -144,17 +145,10 @@ class LocalDanmuRepositoryImpl @Inject constructor(
     }
 
     private fun publishSnapshot(
-        resources: List<LocalDanmuResource>,
+        snapshot: LocalDanmuSnapshot,
         target: RuntimeDataContext
     ): LocalDanmuSnapshot {
         runtimeData.requireCurrent(target)
-        val scoped = resources.map { it.copy(libraryId = target.libraryId, sessionKey = target.sessionKey) }
-        val snapshot = LocalDanmuSnapshot(
-            resources = scoped,
-            groups = buildGroups(scoped),
-            libraryId = target.libraryId,
-            sessionKey = target.sessionKey
-        )
         cachedSnapshot = snapshot
         cachedAtMillis = System.currentTimeMillis()
         cachedFingerprint = target.sessionKey
@@ -412,7 +406,7 @@ class LocalDanmuRepositoryImpl @Inject constructor(
         )
     }
 
-    private fun parseSnapshot(raw: String): LocalDanmuSnapshot {
+    private fun parseSnapshot(raw: String, target: RuntimeDataContext): LocalDanmuSnapshot {
         val root = transport.decodeObject(raw, "list")
         val array = root.optJSONArray("resources")
             ?: throw LocalDanmuApiException(LocalDanmuErrorKind.Server, "当前核心未返回有效的弹幕列表")
@@ -421,11 +415,13 @@ class LocalDanmuRepositoryImpl @Inject constructor(
             if (resource == null || resource.resourceKey.isBlank()) {
                 throw LocalDanmuApiException(LocalDanmuErrorKind.Server, "弹幕列表包含无效资源，未覆盖已有导入状态")
             }
-            resource
+            resource.copy(libraryId = target.libraryId, sessionKey = target.sessionKey)
         }
         return LocalDanmuSnapshot(
             resources = resources,
-            groups = buildGroups(resources)
+            groups = localDanmuGroups(resources, root.optJSONArray("groups")),
+            libraryId = target.libraryId,
+            sessionKey = target.sessionKey
         )
     }
 
@@ -450,42 +446,53 @@ class LocalDanmuRepositoryImpl @Inject constructor(
         )
     }
 
-    private fun buildGroups(resources: List<LocalDanmuResource>): List<LocalDanmuGroup> {
-        return resources
-            .groupBy { resource ->
-                listOf(
-                    LocalDanmuResourceKey.normalizeKey(resource.title),
-                    resource.year.toString(),
-                    LocalDanmuResourceKey.normalizeType(resource.type),
-                    resource.season.toString()
-                ).joinToString("|")
-            }
-            .map { (key, rows) ->
-                val first = rows.first()
-                LocalDanmuGroup(
-                    groupKey = key,
-                    title = first.title,
-                    year = first.year.takeIf { it > 0 },
-                    type = first.type,
-                    season = first.season,
-                    episodeCount = rows.size,
-                    count = rows.sumOf { it.count },
-                    sizeBytes = rows.sumOf { it.sizeBytes },
-                    updatedAt = rows.maxOfOrNull { it.updatedAt }.orEmpty(),
-                    episodes = rows.sortedBy { it.episode ?: Int.MAX_VALUE }
-                )
-            }
-            .sortedWith(
-                compareBy<LocalDanmuGroup> { it.title.lowercase(Locale.getDefault()) }
-                    .thenByDescending { it.year ?: 0 }
-                    .thenBy { it.type }
-                    .thenBy { it.season }
-            )
-    }
-
     private fun String?.isTruthy(): Boolean {
         val value = this?.trim()?.lowercase(Locale.ROOT).orEmpty()
         return value == "true" || value == "1" || value == "yes" || value == "on"
     }
 
+}
+
+internal fun localDanmuGroups(resources: List<LocalDanmuResource>, declared: JSONArray?): List<LocalDanmuGroup> {
+    val identities = resources.associate { resource ->
+        resource.resourceKey to listOf(
+            LocalDanmuResourceKey.normalizeKey(resource.title), resource.year,
+            LocalDanmuResourceKey.normalizeType(resource.type), resource.season
+        ).joinToString("|")
+    }
+    // Accept server group IDs only when membership agrees with the full titles in the resource list.
+    // Older cores can return one group containing several dotted titles.
+    val memberships = mutableMapOf<String, String>()
+    val declaredKeys = mutableSetOf<String>()
+    val valid = declared != null && (0 until declared.length()).all { index ->
+        val group = declared.optJSONObject(index)
+        val key = group?.optString("groupKey").orEmpty()
+        val rows = group?.optJSONArray("episodes")
+        if (key.isBlank() || !declaredKeys.add(key) || rows == null || rows.length() == 0) return@all false
+        val keys = (0 until rows.length()).map { rows.optJSONObject(it)?.optString("resourceKey").orEmpty() }
+        keys.all { it in identities && memberships.put(it, key) == null } &&
+            keys.map { identities[it] }.distinct().size == 1
+    } && memberships.size == resources.size
+    val groupsByKey = if (valid) memberships else identities
+    val grouped = resources.groupBy { groupsByKey.getValue(it.resourceKey) }
+    return grouped.map { (key, rows) ->
+        val first = rows.first()
+        LocalDanmuGroup(
+            groupKey = key,
+            title = first.title,
+            year = first.year.takeIf { it > 0 },
+            type = LocalDanmuResourceKey.normalizeType(first.type),
+            season = first.season,
+            episodeCount = rows.size,
+            count = rows.sumOf { it.count },
+            sizeBytes = rows.sumOf { it.sizeBytes },
+            updatedAt = rows.maxOfOrNull { it.updatedAt }.orEmpty(),
+            episodes = rows.sortedBy { it.episode ?: Int.MAX_VALUE }
+        )
+    }.sortedWith(
+        compareBy<LocalDanmuGroup> { it.title.lowercase(Locale.getDefault()) }
+            .thenByDescending { it.year ?: 0 }
+            .thenBy { it.type }
+            .thenBy { it.season }
+    )
 }

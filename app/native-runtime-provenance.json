@@ -6,25 +6,25 @@
   "source": {
     "kind": "release",
     "repository": "Celestials316/nodejs-mobile-app-lite",
-    "tag": "app-lite-v27.0.0-2",
-    "upstreamVersion": "27.0.0-alpha.0.1.1",
-    "upstreamCommit": "6c7c89331d062a47d6fe3d16b3c00e4a3145826d",
-    "sourceCommit": "38219b3ee591982dbabb3daf820fe2bfc110fa3b",
-    "sourceTree": "8004f883f142835b9a19a34020eb194fdbb35e95",
-    "recipeCommit": "b4ad429ee8f490edc2352add507f090fede83094",
-    "releaseUrl": "https://github.com/Celestials316/nodejs-mobile-app-lite/releases/tag/app-lite-v27.0.0-2",
-    "publishedAt": "2026-11-18T00:31:07Z",
+    "tag": "app-lite-v27.0.0-3",
+    "upstreamVersion": "27.0.0-alpha.0.2.0",
+    "upstreamCommit": "67d935706f7903245478d406eefce3e621085f6f",
+    "sourceCommit": "472186f77c6520243a4d1881a7538c73e08e343d",
+    "sourceTree": "42a3d0218a9b8b2b071948ea3f8cec72c9d7c369",
+    "recipeCommit": "837adf49e729aa8f378783a2d1f298e6ba82d3bc",
+    "releaseUrl": "https://github.com/Celestials316/nodejs-mobile-app-lite/releases/tag/app-lite-v27.0.0-3",
+    "publishedAt": "2026-12-01T04:17:57Z",
     "prerelease": true,
-    "assetId": 761223401,
-    "localAssetName": "nodejs-mobile-android-app-lite-27.0.0-2.zip",
-    "artifactSize": 80200460,
-    "artifactSha256": "e92e9c1b272e2c4d9b3deb59b9014079fae666cb2789615989baab3536df9dd0",
-    "url": "https://github.com/Celestials316/nodejs-mobile-app-lite/releases/download/app-lite-v27.0.0-2/nodejs-mobile-android-app-lite-27.0.0-2.zip"
+    "assetId": 815737298,
+    "localAssetName": "nodejs-mobile-android-app-lite-27.0.0-3.zip",
+    "artifactSize": 80633270,
+    "artifactSha256": "ecb81c7c5d9551dd99e23474894e336a0e3ab65edc2fcf60ee95cc0fdcda9fb4",
+    "url": "https://github.com/Celestials316/nodejs-mobile-app-lite/releases/download/app-lite-v27.0.0-3/nodejs-mobile-android-app-lite-27.0.0-3.zip"
   },
   "files": {
-    "libnode/bin/arm64-v8a/libnode.so": "d64ebdadf2081fd3c3671ac726ac7403f5ee5b0c476605080a943c595dd7c19a",
-    "libnode/bin/armeabi-v7a/libnode.so": "93d6d8eba33d2d32d21e773565caa131293e7cf9c8349a2f3009d195cdaf1ca1",
-    "libnode/bin/x86_64/libnode.so": "829758a06a67ee535dbf7e0b98a842e3666212c639debcb9cefdbc03d61a8050"
+    "libnode/bin/arm64-v8a/libnode.so": "5c17a2b48914304626b9bbe27927d1f123359762bca28ca2559b2d85cfb67052",
+    "libnode/bin/armeabi-v7a/libnode.so": "e63a7b971384f9ef527cb84019659ab9487e289118e6bad57dc7296e7c706d08",
+    "libnode/bin/x86_64/libnode.so": "adf448521d0f7bd098e7f73ec0d491ad19e64917fa45d6842f18d08cd845895b"
   },
   "headers": {
     "include/node/cppgc/allocation.h": "c7b31b3ead49d9ac495c481c98fcf805e8da19aff830a14954515f3de8656372",
@@ -80,7 +80,7 @@
     "include/node/node_api_types.h": "a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00",
     "include/node/node_buffer.h": "42db024cf1ae62db1a9a23477ee9927e9b7ed04999bd4498371b144962a31525",
     "include/node/node_object_wrap.h": "63a35ea28341467eae8968d4b696b23b7740d0167797246ab214804ec7d5c6cd",
-    "include/node/node_version.h": "9582a733a08159ed653dd1b9a9270774e6e54f36f9734de86c2e66cbd194cd6e",
+    "include/node/node_version.h": "c3e64a51f2d8457e5f05f8ab40895c3ea80178236b3315952d15ceeb975dc99f",
     "include/node/uv/aix.h": "bed77e4cf6c06f1224e681cbe607eff04713ca0c1e1f4a102e6a6565ee3f02aa",
     "include/node/uv/bsd.h": "963533ff4b16f72a204a8c760896a857c54d0ac50570f1793e3bef1f2ae8b35f",
     "include/node/uv/darwin.h": "222b6dd3ce67cfbb735b14b1662f065fc23570d6969acf463b39d946b7590d8c",
@@ -154,7 +154,7 @@
     "include/node/v8-value-serializer.h": "2b697998b27edfd367f1cfa4bec081ff7d0fb54c4d75a32d2da7f25551282247",
     "include/node/v8-value.h": "d15543ebc41d6e772d8b24cb5ed7be620e4a3ea64327e938cd3dc668a04fe163",
     "include/node/v8-version-string.h": "d8ee8253ba981ec63c37ce44c242ae349029bfd1a0534bfc0a8a4b30d4cded06",
-    "include/node/v8-version.h": "91fa4ff40f7cd93e1a5a8ad35a827b21d3633cfa2458ed26d487c38db5134d60",
+    "include/node/v8-version.h": "acd3d2ef35cb12f58e9d76b63f9f95b69381e1350261fc7d6aa752079fbc5dde",
     "include/node/v8-wasm-trap-handler-posix.h": "869c55adee0889469706f2c4f4f4ebf3b306413f262b02ce69ad1d9d8b9af07d",
     "include/node/v8-wasm-trap-handler-win.h": "95ac127b38204e0619eca07aab0968d8ef7659058d4515bd5180600d8ac1593d",
     "include/node/v8-wasm.h": "563b04cca7b8d2cd296f590404f20c6b3fe27a56e0b17cd69294313a5b3da97e",
@@ -393,11 +393,11 @@
     }
   },
   "validation": {
-    "runtime": "27.0.0-2",
+    "runtime": "27.0.0-3",
     "state": "validated",
     "runtimeArchive": {
-      "bytes": 80200460,
-      "sha256": "e92e9c1b272e2c4d9b3deb59b9014079fae666cb2789615989baab3536df9dd0",
+      "bytes": 80633270,
+      "sha256": "ecb81c7c5d9551dd99e23474894e336a0e3ab65edc2fcf60ee95cc0fdcda9fb4",
       "result": "passed"
     },
     "nativeRuntimeInputs": "passed, all three ABIs",
@@ -441,29 +441,29 @@
       }
     },
     "embeddedNodeLauncher": {
-      "path": "app/build/runtime-upgrade-27.0.0-2/node27",
-      "nodeVersion": "27.0.0-alpha.0.1.1",
+      "path": "app/build/runtime-upgrade-27.0.0-3/node27",
+      "nodeVersion": "27.0.0-alpha.0.2.0",
       "opensslVersion": "4.1.0",
       "icuVersion": "78.3",
-      "v8Version": "15.6.75.50-node.14"
+      "v8Version": "15.6.75.60-node.14"
     },
     "embeddedNodeRegression": {
-      "version": "27.0.0-alpha.0.1.1",
-      "passed": 234,
+      "version": "27.0.0-alpha.0.2.0",
+      "passed": 238,
       "failed": 0,
       "skipped": 0,
-      "note": "The pinned 27.0.0-2 arm64 libnode.so was launched through a fresh test launcher and ran the complete node-tests suite."
+      "note": "The pinned 27.0.0-3 arm64 libnode.so was launched through a fresh test launcher and ran the complete node-tests suite."
     },
     "androidUnitTests": {
-      "suites": 239,
-      "tests": 1212,
+      "suites": 245,
+      "tests": 1235,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
       "breakdown": {
         "app": {
-          "suites": 214,
-          "tests": 1105
+          "suites": 220,
+          "tests": 1127
         },
         "core:model": {
           "suites": 18,
@@ -471,7 +471,7 @@
         },
         "feature:records": {
           "suites": 1,
-          "tests": 3
+          "tests": 4
         },
         "ui:designsystem": {
           "suites": 6,
@@ -481,18 +481,18 @@
     },
     "devicePageSize": 4096,
     "releaseBuild": {
-      "builtAt": "2026-11-18",
-      "versionName": "1.0.5.118",
-      "versionCode": 215,
+      "builtAt": "2026-12-01",
+      "versionName": "1.0.5.119",
+      "versionCode": 217,
       "result": "passed",
       "jvmHeap": "3g",
       "maxWorkers": 1,
-      "targetNodeExecutable": "app/build/runtime-upgrade-27.0.0-2/node27",
+      "targetNodeExecutable": "app/build/runtime-upgrade-27.0.0-3/node27",
       "checks": [
         "verifyNativeRuntimeArchive passed",
         "verifyNativeRuntimeInputs passed",
-        "verifyEmbeddedNodeCompatibility passed with the exact 27.0.0-alpha.0.1.1 launcher",
-        "All 234 node-tests passed on the new embedded runtime",
+        "verifyEmbeddedNodeCompatibility passed with the exact 27.0.0-alpha.0.2.0 launcher",
+        "All 238 node-tests passed on the new embedded runtime",
         "The RELRO gate accepts safe page padding while rejecting writable overlap",
         "verifyFrpcReleaseKernels passed for all three ABIs",
         "verifyPackagedNodeModulesRelease passed for all three APKs",
@@ -504,31 +504,31 @@
     "releaseApks": {
       "arm64-v8a": {
         "file": "app/build/outputs/apk/release/app-arm64-v8a-release.apk",
-        "bytes": 40235198,
-        "sha256": "e51c74907e752f1303205f0d3bff9376cd5d12037de2ba58e79238bba2fe94ee",
+        "bytes": 40425900,
+        "sha256": "223475b292de6fbe9a781759e27d15d97f8731cd812181ee20cb3a40558f6666",
         "signature": "verified, APK Signature Scheme v2",
-        "versionName": "1.0.5.118",
-        "versionCode": 215,
+        "versionName": "1.0.5.119",
+        "versionCode": 217,
         "elfAndZipAlignment": "passed",
         "compatibilityLimits": []
       },
       "armeabi-v7a": {
         "file": "app/build/outputs/apk/release/app-armeabi-v7a-release.apk",
-        "bytes": 39389750,
-        "sha256": "f30d413efb91a0f5548041f6fc4245200c33c6764068de02c08d4cd00c0a475c",
+        "bytes": 39586800,
+        "sha256": "a9746b68962577c007a8ed1fa1405a8b07ebf9e60c904782b774db2414b5889c",
         "signature": "verified, APK Signature Scheme v2",
-        "versionName": "1.0.5.118",
-        "versionCode": 215,
+        "versionName": "1.0.5.119",
+        "versionCode": 217,
         "elfAndZipAlignment": "passed",
         "compatibilityLimits": []
       },
       "x86_64": {
         "file": "app/build/outputs/apk/release/app-x86_64-release.apk",
-        "bytes": 42326388,
-        "sha256": "4cf65eff4eb4f327f8d7464ed9399dfc57b2cd2f904fdaf1818d116da50e49b4",
+        "bytes": 42524330,
+        "sha256": "b2ea57d4a8eeefcf69264335d21e711125a45390dae8bfbd377a5800eee24214",
         "signature": "verified, APK Signature Scheme v2",
-        "versionName": "1.0.5.118",
-        "versionCode": 215,
+        "versionName": "1.0.5.119",
+        "versionCode": 217,
         "elfAndZipAlignment": "passed",
         "compatibilityLimits": [
           "Pinned static x86_64 frpc supports 4 KB kernels; experimental x86_64 16 KB page-size emulation is not supported."
@@ -542,22 +542,22 @@
         "armeabi-v7a",
         "x86_64"
       ],
-      "nodeVersion": "27.0.0-alpha.0.1.1"
+      "nodeVersion": "27.0.0-alpha.0.2.0"
     },
     "notes": [
       "These APKs were built and signed locally with the existing project certificate; no commit, tag, push or GitHub release was created.",
-      "The final APK was not installed for an on-device JNI/source-probe smoke in this run; the exact embedded Node 27.0.0-2 arm64 runtime, JNI/APK audits and all repository regressions passed."
+      "The final APK was not installed for an on-device JNI/source-probe smoke in this run; the exact embedded Node 27.0.0-3 arm64 runtime, JNI/APK audits and all repository regressions passed."
     ]
   },
   "appReleaseValidation": {
-    "versionName": "1.0.5.118",
-    "versionCode": 215,
-    "verifiedAt": "2026-11-18T01:39:50Z",
+    "versionName": "1.0.5.119",
+    "versionCode": 217,
+    "verifiedAt": "2026-12-01T04:47:39Z",
     "result": "verifyAll and releaseCheck passed; no tasks excluded",
     "androidUnitTests": {
       "app": {
-        "suites": 214,
-        "tests": 1105,
+        "suites": 220,
+        "tests": 1127,
         "failures": 0,
         "errors": 0,
         "skipped": 0
@@ -578,39 +578,39 @@
       },
       "feature/records": {
         "suites": 1,
-        "tests": 3,
+        "tests": 4,
         "failures": 0,
         "errors": 0,
         "skipped": 0
       }
     },
-    "systemNodeTests": 234,
-    "embeddedNodeTests": 234,
-    "embeddedNodeVersion": "27.0.0-alpha.0.1.1",
+    "systemNodeTests": 238,
+    "embeddedNodeTests": 238,
+    "embeddedNodeVersion": "27.0.0-alpha.0.2.0",
     "signature": "All three APKs use project certificate SHA-256 ae053276d05dbeb4b4f1f3ec2698d81fa2655ca2eef07aef87c5a5ccd5f96cd0.",
-    "runtimeAssetsVerifiedPerApk": 28,
+    "runtimeAssetsVerifiedPerApk": 29,
     "envTemplateVerified": true,
     "apks": {
       "armeabi-v7a": {
-        "file": "dist/v1.0.5.118/runtime-27.0.0-2/app-1.0.5.118-215-node27.0.0-2-armeabi-v7a.apk",
-        "bytes": 39389750,
-        "sha256": "f30d413efb91a0f5548041f6fc4245200c33c6764068de02c08d4cd00c0a475c",
+        "file": "dist/v1.0.5.119/runtime-27.0.0-3/app-1.0.5.119-217-node27.0.0-3-armeabi-v7a.apk",
+        "bytes": 39586800,
+        "sha256": "a9746b68962577c007a8ed1fa1405a8b07ebf9e60c904782b774db2414b5889c",
         "zipAlignment": "passed",
         "compatibilityLimits": []
       },
       "x86_64": {
-        "file": "dist/v1.0.5.118/runtime-27.0.0-2/app-1.0.5.118-215-node27.0.0-2-x86_64.apk",
-        "bytes": 42326388,
-        "sha256": "4cf65eff4eb4f327f8d7464ed9399dfc57b2cd2f904fdaf1818d116da50e49b4",
+        "file": "dist/v1.0.5.119/runtime-27.0.0-3/app-1.0.5.119-217-node27.0.0-3-x86_64.apk",
+        "bytes": 42524330,
+        "sha256": "b2ea57d4a8eeefcf69264335d21e711125a45390dae8bfbd377a5800eee24214",
         "zipAlignment": "passed",
         "compatibilityLimits": [
           "Pinned static x86_64 frpc supports 4 KB kernels; experimental x86_64 16 KB page-size emulation is not supported."
         ]
       },
       "arm64-v8a": {
-        "file": "dist/v1.0.5.118/runtime-27.0.0-2/app-1.0.5.118-215-node27.0.0-2-arm64-v8a.apk",
-        "bytes": 40235198,
-        "sha256": "e51c74907e752f1303205f0d3bff9376cd5d12037de2ba58e79238bba2fe94ee",
+        "file": "dist/v1.0.5.119/runtime-27.0.0-3/app-1.0.5.119-217-node27.0.0-3-arm64-v8a.apk",
+        "bytes": 40425900,
+        "sha256": "223475b292de6fbe9a781759e27d15d97f8731cd812181ee20cb3a40558f6666",
         "zipAlignment": "passed",
         "compatibilityLimits": []
       }

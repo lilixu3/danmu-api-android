@@ -24,7 +24,9 @@ import com.example.danmuapiapp.domain.model.DownloadThrottlePreset
 import com.example.danmuapiapp.domain.model.toQueueTask
 import com.example.danmuapiapp.domain.repository.DanmuDownloadRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -347,19 +349,22 @@ class DanmuDownloadRepositoryImpl @Inject constructor(
 
     override suspend fun downloadEpisode(
         input: DanmuDownloadInput,
+        requestJob: Job?,
         onProgress: (Float, String) -> Unit
     ): Result<DanmuDownloadResult> {
         val startedAt = System.currentTimeMillis()
-        return runCatching {
+        return runCatchingCancellable {
             val currentSettings = _settings.value
             val root = directorySync.outputDirectory(currentSettings)
             if (!root.canWrite()) {
                 error("保存目录不可写，请重新授权目录权限")
             }
 
-            onProgress(0.08f, "正在请求弹幕数据")
+            onProgress(0.08f, if (input.format == DanmuDownloadFormat.Ass) "正在获取弹幕并生成 ASS 字幕" else "正在请求弹幕数据")
             val requestUrl = buildCommentUrl(input)
-            val responsePayload = requestDanmuPayload(requestUrl)
+            val responsePayload = withContext(requestJob ?: EmptyCoroutineContext) {
+                requestDanmuPayload(requestUrl)
+            }
             val normalizedPayload = normalizePayloadIfNeeded(input, responsePayload.bytes)
             val resolvedFormat = responsePayload.resolvedFormat
                 ?.trim()
@@ -408,7 +413,7 @@ class DanmuDownloadRepositoryImpl @Inject constructor(
                     ).joinToString("；")
                 )
                 appendRecord(buildRecord(input, skipped))
-                return@runCatching skipped
+                return@runCatchingCancellable skipped
             }
 
             onProgress(0.72f, "正在写入文件")
@@ -625,12 +630,12 @@ class DanmuDownloadRepositoryImpl @Inject constructor(
         )
     }
 
-    private fun requestDanmuPayload(url: String): HttpPayload {
+    private suspend fun requestDanmuPayload(url: String): HttpPayload {
         val request = Request.Builder()
             .url(url)
             .get()
             .build()
-        httpClient.newOutboundCall(request).execute().use { response ->
+        return httpClient.newOutboundCall(request).useCancellableResponse { response ->
             val code = response.code
             val body = response.body
             if (code !in 200..299) {
@@ -644,7 +649,7 @@ class DanmuDownloadRepositoryImpl @Inject constructor(
             }
             val contentType = body.contentType()?.toString() ?: response.header("Content-Type")
             val bytes = body.bytes()
-            return HttpPayload(
+            HttpPayload(
                 code = code,
                 bytes = bytes,
                 contentType = contentType,

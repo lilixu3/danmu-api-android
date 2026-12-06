@@ -54,7 +54,7 @@ internal fun missingDownloadedEpisodes(
     }.toSet()
     val savedIds = downloaded.map { it.episodeId }.toSet()
     return episodes.filterNot { episode ->
-        episode.episodeId in downloadedIds ||
+        episode.unavailable || episode.episodeId in downloadedIds ||
             (episode.episodeNumber <= 0 && episode.episodeId > 0 && episode.episodeId in savedIds)
     }
 }

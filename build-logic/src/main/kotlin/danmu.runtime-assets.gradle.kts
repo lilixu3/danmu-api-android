@@ -177,6 +177,8 @@ fun pruneNodeModuleRuntimeNoise(rootDir: java.io.File) {
                     relativePath.endsWith(".d.mts") ||
                     redundantDocName.matches(file.name) ||
                     relativePath in redundantPakoDistFiles ||
+                    relativePath.startsWith("@bokuweb/zstd-wasm/dist/web/") ||
+                    relativePath.startsWith("@bokuweb/zstd-wasm/dist/esm/") ||
                     (relativePath.startsWith("opencc-js/") &&
                         relativePath !in retainedOpenccRuntimeFiles)
 
@@ -184,6 +186,13 @@ fun pruneNodeModuleRuntimeNoise(rootDir: java.io.File) {
                 file.delete()
             }
         }
+
+    File(rootDir, "@dan-uni/dan-any-ext-ass/dist/index.js").takeIf { it.isFile }?.let { entry ->
+        val patch = rootProject.file("scripts/patch-ass-runtime.mjs")
+        if (ProcessBuilder("node", patch.absolutePath, entry.absolutePath).inheritIO().start().waitFor() != 0) {
+            throw GradleException("ASS 运行时补丁校验失败")
+        }
+    }
 
     // npm 重新安装后同步裁剪后的 brotli 根入口。
     File(rootDir, "brotli/index.js").takeIf { it.isFile }?.writeText(
@@ -235,7 +244,7 @@ tasks.register("refreshBundledNodeModulesFromArchive") {
     if (zipFile.exists()) {
         inputs.file(zipFile)
     }
-    inputs.file(packageLockFile)
+    inputs.files(packageLockFile, rootProject.file("scripts/patch-ass-runtime.mjs"))
     outputs.dirs(baseTargetDir, optionalRootDir)
     dependsOn("cleanupGarbageFiles")
     doLast {
@@ -306,7 +315,7 @@ tasks.register("refreshBundledNodeModulesFromWorkspace") {
     val baseTargetDir = file("src/main/assets/nodejs-project/node_modules")
     val optionalRedisTargetDir = file("src/main/assets/nodejs-optional/redis/node_modules")
     inputs.dir(workspaceNodeModules)
-    inputs.file(packageLockFile)
+    inputs.files(packageLockFile, rootProject.file("scripts/patch-ass-runtime.mjs"))
     outputs.dirs(baseTargetDir, optionalRedisTargetDir)
     doLast {
         if (!workspaceNodeModules.exists()) {
@@ -515,6 +524,9 @@ val requiredPackagedNodeRuntimeEntries = listOf(
     "assets/nodejs-project/node_modules/brotli/dec/decode.js",
     "assets/nodejs-project/node_modules/brotli/dec/dictionary-data.js",
     "assets/nodejs-project/node_modules/base64-js/package.json",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any-ext-ass/dist/index.js",
+    "assets/nodejs-project/node_modules/@bokuweb/zstd-wasm/dist/common/zstd.wasm",
+    "assets/nodejs-project/node_modules/base16384/lib/index.js",
     "assets/nodejs-project/node_modules/@dan-uni/dan-any/package.json",
     "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/adapters.mjs",
     "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/core/main/pure.mjs",

@@ -45,6 +45,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
     var showTemplate by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var showFormat by remember { mutableStateOf(false) }
+    var showAss by rememberSaveable { mutableStateOf(false) }
     var showConflict by remember { mutableStateOf(false) }
     var showThrottle by remember { mutableStateOf(false) }
     var showMatchMode by remember { mutableStateOf(false) }
@@ -106,6 +107,11 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
                 SettingsValueItem(title = "导出格式", value = settings.format().label, icon = Icons.Rounded.Description,
                     onClick = { showFormat = true })
                 SettingsDivider()
+                if (settings.format() == DanmuDownloadFormat.Ass) {
+                    SettingsItem(title = "ASS 字幕样式", subtitle = "字体、字号、不透明度、显示区域与时长",
+                        icon = Icons.Rounded.Tune, onClick = { showAss = true })
+                    SettingsDivider()
+                }
                 SettingsItem(title = "文件命名", subtitle = renderFileNameTemplatePreview(settings.fileNameTemplate, settings.format()),
                     icon = Icons.Rounded.Edit, onClick = { template = settings.fileNameTemplate; showTemplate = true })
                 SettingsDivider()
@@ -184,9 +190,10 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
             AppGlassPrimaryButton(onClick = { viewModel.setFileNameTemplate(template); showTemplate = false }) { Text("保存模板") }
         }, dismissButton = { AppGlassButton(onClick = { showTemplate = false }) { Text("取消") } })
 
-    if (showFormat) DownloadChoiceDialog("导出格式", "选择默认保存的弹幕文件格式",
-        DanmuDownloadFormat.entries.map { it.value to "${it.label}（.${it.extension}）" }, settings.defaultFormat, { showFormat = false }) {
-        viewModel.setDefaultFormat(DanmuDownloadFormat.fromValue(it)); showFormat = false
+    if (showAss) AssExportSettingsDialog({ showAss = false }, viewModel)
+    if (showFormat) DownloadFormatDialog(settings.format(), { showFormat = false }) {
+        viewModel.setDefaultFormat(it)
+        showFormat = false
     }
     if (showConflict) DownloadChoiceDialog("同名文件", "遇到同名弹幕文件时如何处理",
         DownloadConflictPolicy.entries.map { it.key to it.label }, settings.conflictPolicy, { showConflict = false }) {
@@ -204,6 +211,14 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
     }
     if (showCustom) CustomDownloadThrottleDialog(settings, { showCustom = false }) { base, jitter, batch, rest, backoff, max ->
         viewModel.setCustomThrottleConfig(base, jitter, batch, rest, backoff, max); showCustom = false
+    }
+}
+
+@Composable
+internal fun DownloadFormatDialog(selected: DanmuDownloadFormat, onDismiss: () -> Unit, onSelect: (DanmuDownloadFormat) -> Unit) {
+    DownloadChoiceDialog("导出格式", "选择默认保存的弹幕文件格式",
+        DanmuDownloadFormat.entries.map { it.value to "${it.label}（.${it.extension}）" }, selected.value, onDismiss) {
+        onSelect(DanmuDownloadFormat.fromValue(it))
     }
 }
 

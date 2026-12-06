@@ -76,8 +76,14 @@ private fun <K> readNumberedEpisodes(
             if (id <= 0) continue
             val number = readInt(item, "episodeNumber", "number", "sort", "index").takeIf { it > 0 } ?: (index + 1)
             val title = readString(item, "episodeTitle", "title", "name")
+            val sourceUrl = readString(item, "url", "sourceUrl")
+            val unavailable = when {
+                sourceUrl.contains("$$$") -> false
+                sourceUrl.startsWith("hongguo:v1:") -> sourceUrl.substringBefore('#').split(':').getOrNull(3) == "__unresolved__"
+                else -> title.startsWith("【hongguo】") && title.endsWith("（视频ID待解析）")
+            }
             add(DownloadEpisodeCandidate(id, number, title, readString(item, "source"),
-                sourceUrl = readString(item, "url", "sourceUrl")) to titleEpisodeNumber(title))
+                sourceUrl = sourceUrl, unavailable = unavailable) to titleEpisodeNumber(title))
         }
     }
     val counts = rows.mapNotNull { it.second }.groupingBy { it }.eachCount()
@@ -276,7 +282,7 @@ internal fun pickEpisodeForTask(
     }
     val pool = if (sameSourceEpisodes.isNotEmpty()) sameSourceEpisodes else episodes
     fun findIn(candidates: List<DownloadEpisodeCandidate>): DownloadEpisodeCandidate? {
-        return SavedEpisodeLookup(candidates).find(task.episodeTitle, task.episodeNo, task.episodeId)
+        return SavedEpisodeLookup(candidates).find(task.episodeTitle, task.episodeNo, task.episodeId)?.takeUnless { it.unavailable }
     }
     return findIn(pool) ?: if (pool !== episodes) findIn(episodes) else null
 }

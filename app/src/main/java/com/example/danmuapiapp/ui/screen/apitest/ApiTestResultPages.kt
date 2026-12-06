@@ -213,12 +213,15 @@ internal fun ApiEpisodePage(viewModel: ApiTestViewModel, onBack: () -> Unit, onR
                 else LazyColumn(state = episodeListState, contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(visible, key = { index, episode -> "$index:${episode.episodeId}:${episode.directUrl}" }) { _, episode ->
-                        ApiCard(radius = 14, onClick = { if (!viewModel.isLoadingManualDanmu) onSelect(anime, episode) }) {
+                        val select: (() -> Unit)? = if (episode.unavailable || viewModel.isLoadingManualDanmu) null else {
+                            { onSelect(anime, episode) }
+                        }
+                        ApiCard(radius = 14, onClick = select) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(episode.title.ifBlank { "第 ${episode.episodeNumber} 集" }, Modifier.weight(1f),
                                     fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (anime.directUrl.isNotBlank() && episode.directUrl == anime.directUrl) "当前链接 · 弹幕" else "弹幕",
+                                Text(if (episode.unavailable) "视频 ID 待解析" else if (anime.directUrl.isNotBlank() && episode.directUrl == anime.directUrl) "当前链接 · 弹幕" else "弹幕",
                                     fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                                 Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                             }

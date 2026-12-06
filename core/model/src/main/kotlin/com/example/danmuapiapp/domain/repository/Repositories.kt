@@ -3,6 +3,7 @@ package com.example.danmuapiapp.domain.repository
 import com.example.danmuapiapp.domain.model.AccessEntryTab
 import com.example.danmuapiapp.domain.model.AccessEntryLayout
 import com.example.danmuapiapp.domain.model.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 
 interface RuntimeRepository {
@@ -279,6 +280,7 @@ interface DanmuDownloadRepository {
     fun reorderQueueTasks(reorderedTasks: List<DanmuDownloadTask>)
     suspend fun downloadEpisode(
         input: DanmuDownloadInput,
+        requestJob: Job? = null,
         onProgress: (Float, String) -> Unit = { _, _ -> }
     ): Result<DanmuDownloadResult>
     suspend fun loadDanmuPreview(

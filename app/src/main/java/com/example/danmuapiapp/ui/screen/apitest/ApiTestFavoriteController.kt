@@ -70,7 +70,7 @@ internal class ApiTestFavoriteController(
         val operation = if (existing == null) FavoriteOperation.Add else FavoriteOperation.Remove
         val keyword = existing?.keyword ?: query
         runFavoriteMutation(
-            baseUrl = baseUrl,
+            base = executor.resolveApiBaseUrl(baseUrl),
             keyword = keyword,
             operation = operation,
             path = if (operation == FavoriteOperation.Add) "add" else "remove",
@@ -79,9 +79,21 @@ internal class ApiTestFavoriteController(
         )
     }
 
+    fun addFileFavorite(result: DanmuInsight) {
+        if (result.matchedFileName.isBlank() || result.matchedApiBase.isBlank()) return
+        runFavoriteMutation(
+            base = result.matchedApiBase,
+            keyword = result.matchedFileName,
+            operation = FavoriteOperation.Add,
+            path = "add",
+            body = org.json.JSONObject().put("fileName", result.matchedFileName).toString(),
+            fallback = "文件名收藏成功"
+        )
+    }
+
     fun refreshFavorite(baseUrl: String, item: ApiTestFavoriteItem) {
         runFavoriteMutation(
-            baseUrl = baseUrl,
+            base = executor.resolveApiBaseUrl(baseUrl),
             keyword = item.keyword,
             operation = FavoriteOperation.Refresh,
             path = "refresh",
@@ -92,7 +104,7 @@ internal class ApiTestFavoriteController(
 
     fun removeFavorite(baseUrl: String, item: ApiTestFavoriteItem) {
         runFavoriteMutation(
-            baseUrl = baseUrl,
+            base = executor.resolveApiBaseUrl(baseUrl),
             keyword = item.keyword,
             operation = FavoriteOperation.Remove,
             path = "remove",
@@ -112,7 +124,7 @@ internal class ApiTestFavoriteController(
                 return
             }
         runFavoriteMutation(
-            baseUrl = baseUrl,
+            base = executor.resolveApiBaseUrl(baseUrl),
             keyword = item.keyword,
             operation = FavoriteOperation.Schedule,
             path = "schedule",
@@ -182,7 +194,7 @@ internal class ApiTestFavoriteController(
     }
 
     private fun runFavoriteMutation(
-        baseUrl: String,
+        base: String?,
         keyword: String,
         operation: FavoriteOperation,
         path: String,
@@ -190,7 +202,6 @@ internal class ApiTestFavoriteController(
         fallback: String
     ) {
         if (favoriteOperation != null) return
-        val base = executor.resolveApiBaseUrl(baseUrl)
         if (base == null) {
             emitNotice("弹幕源 Base URL 无效", true)
             return
@@ -219,17 +230,17 @@ internal class ApiTestFavoriteController(
                                 loadFavoritesResolved(base, showLoading = false)
                             }
                             .onFailure { throwable ->
-                                emitNotice(throwable.message ?: fallback, true)
+                                emitNotice(throwable.message ?: "收藏操作失败", true)
                             }
                     } else {
                         emitNotice(
-                            favoriteErrorMessage(responseBody, "$fallback：HTTP $code"),
+                            favoriteErrorMessage(responseBody, "收藏操作失败：HTTP $code"),
                             true
                         )
                     }
                 },
                 onFailure = { throwable ->
-                    val message = throwable.message ?: "$fallback 失败"
+                    val message = throwable.message ?: "收藏操作失败"
                     emitNotice(message, true)
                     executor.recordFailure(
                         scene = "$scenePrefix/收藏/${operation.name.lowercase(Locale.ROOT)}",

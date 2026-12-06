@@ -23,6 +23,14 @@ internal object DanmuPayloadInspector {
             DanmuDownloadFormat.Xml,
             DanmuDownloadFormat.BiliXml -> inspectXml(payload, format)
 
+            DanmuDownloadFormat.Ass -> {
+                if (!hasAssHeader(payload.copyOfRange(0, minOf(TEXT_PREFIX_LIMIT, payload.size)))) {
+                    return invalid(format, "核心未返回 ASS 字幕，请检查核心版本和返回格式")
+                }
+                val preview = parseAssPreview(payload.inputStream(), "", "", payload.size.toLong(), 0)
+                if (preview.parseError != null) invalid(format, preview.parseError.orEmpty())
+                else DanmuPayloadInspection(valid = true, count = preview.count)
+            }
             DanmuDownloadFormat.DanuniBinPb -> inspectBinary(payload, contentType)
 
             else -> inspectJson(payload, format)
@@ -126,6 +134,7 @@ internal object DanmuPayloadInspector {
 
             DanmuDownloadFormat.Xml,
             DanmuDownloadFormat.BiliXml,
+            DanmuDownloadFormat.Ass,
             DanmuDownloadFormat.DanuniBinPb -> return invalid(format, "格式检查器调用错误")
         }
         return DanmuPayloadInspection(valid = true, count = count)

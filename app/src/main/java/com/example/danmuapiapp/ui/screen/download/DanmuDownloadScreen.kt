@@ -20,7 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +37,8 @@ import com.example.danmuapiapp.ui.component.AnimePosterThumbnail
 import com.example.danmuapiapp.ui.component.longPressDragSelection
 import com.example.danmuapiapp.ui.common.formatByteSize
 import com.example.danmuapiapp.ui.screen.tools.*
+import com.example.danmuapiapp.ui.screen.settings.AssExportSettingsDialog
+import com.example.danmuapiapp.ui.screen.settings.DownloadFormatDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,26 +96,51 @@ import java.util.Locale
 }
 @Composable private fun DownloadSearchContent(vm: DanmuDownloadViewModel, records: List<DanmuDownloadRecord>,
     openSettings: () -> Unit, openQueue: () -> Unit) {
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var showFormat by rememberSaveable { mutableStateOf(false) }
+    var showAss by rememberSaveable { mutableStateOf(false) }
+    if (showFormat) DownloadFormatDialog(vm.selectedFormat, { showFormat = false }) {
+        vm.updateFormat(it)
+        showFormat = false
+    }
+    if (showAss) AssExportSettingsDialog(onDismiss = { showAss = false })
     val anime = vm.currentAnime
     val searchListState = rememberLazyListState()
     val episodeListState = key(anime?.animeId) { rememberLazyListState() }
     val listState = if (anime == null) searchListState else episodeListState
     val episodes = vm.visibleEpisodes()
-    val keys = episodes.map { it.episodeId }
+    val keys = episodes.filterNot { it.unavailable }.map { it.episodeId }
     LazyColumn(Modifier.longPressDragSelection(listState, keys, vm.selectedEpisodeIds,
         enabled = anime != null && !vm.isLoadingEpisodes, onSelectionChange = vm::setEpisodeSelection),
         state = listState, contentPadding = PaddingValues(14.dp, 6.dp, 14.dp, 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (anime == null) {
             item(key = "search-help") {
-                ToolHint("下载在后台进行，可以退出本页。保存位置、格式、模板和限速在右上角下载设置里修改。")
+                ToolHint("下载在后台进行，可以退出本页。")
             }
             item(key = "search") {
                 ToolCard {
-                    ToolTitle("搜索动漫")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        ToolTitle("搜索动漫", Modifier.weight(1f), size = 15)
+                        TextButton(
+                            onClick = { advanced = !advanced },
+                            modifier = Modifier.semantics { stateDescription = if (advanced) "已展开" else "已收起" }
+                        ) {
+                            Icon(Icons.Outlined.Tune, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("高级")
+                            Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                        }
+                    }
                     ToolInput(vm.keyword, vm::updateKeyword, "例如：凡人修仙传", icon = Icons.Outlined.Search, onSubmit = { vm.searchAnime() })
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ToolChip("本机 127.0.0.1", vm.sourceBase.contains("127.0.0.1"), vm::useLocalBase)
-                        ToolChip("局域网", !vm.sourceBase.contains("127.0.0.1"), vm::useLanBase)
+                    if (advanced) {
+                        DownloadSearchOptions(
+                            localSelected = vm.sourceBase.contains("127.0.0.1"),
+                            format = vm.selectedFormat,
+                            onLocal = vm::useLocalBase,
+                            onLan = vm::useLanBase,
+                            onFormat = { showFormat = true },
+                            onStyle = { showAss = true }
+                        )
                     }
                     ToolButton("搜索", { vm.searchAnime() }, Modifier.fillMaxWidth(), Icons.Outlined.Search, busy = vm.isSearching)
                 }
@@ -168,17 +200,77 @@ import java.util.Locale
             items(episodes, key = { it.episodeId }) { episode ->
                 val ui = vm.episodeStates[episode.episodeId]
                 SelectionRow(episode.episodeId in vm.selectedEpisodeIds, { vm.toggleEpisodeSelection(episode.episodeId) },
+                    enabled = !episode.unavailable,
                     trailing = {
                         if (episode.episodeId in downloaded) Icon(Icons.Outlined.TaskAlt, "已下载", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     }) {
                     ToolTitle("第 ${episode.episodeNumber} 集 · ${episode.title}", size = 13)
-                    ToolHint(listOf(episode.source, if (episode.episodeId in downloaded) "已下载" else "未下载",
+                    ToolHint(listOf(episode.source, if (episode.unavailable) "视频 ID 待解析" else if (episode.episodeId in downloaded) "已下载" else "未下载",
                         ui?.detail.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 2)
                 }
             }
         }
     }
 }
+@Composable
+private fun DownloadSearchOptions(
+    localSelected: Boolean,
+    format: DanmuDownloadFormat,
+    onLocal: () -> Unit,
+    onLan: () -> Unit,
+    onFormat: () -> Unit,
+    onStyle: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("弹幕来源", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                val segmentColors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = colors.primaryContainer,
+                    activeContentColor = colors.onPrimaryContainer,
+                    activeBorderColor = colors.primary,
+                    inactiveContainerColor = colors.surface
+                )
+                SegmentedButton(selected = localSelected, onClick = onLocal,
+                    shape = SegmentedButtonDefaults.itemShape(0, 2), colors = segmentColors) {
+                    Text("本机")
+                }
+                SegmentedButton(selected = !localSelected, onClick = onLan,
+                    shape = SegmentedButtonDefaults.itemShape(1, 2), colors = segmentColors) {
+                    Text("局域网")
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DownloadOptionField("导出格式", format.label, Icons.Outlined.ArrowDropDown, onFormat,
+                Modifier.weight(1f).fillMaxHeight())
+            if (format == DanmuDownloadFormat.Ass) {
+                DownloadOptionField("字幕样式", "字体与排版", Icons.Outlined.ChevronRight, onStyle,
+                    Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadOptionField(label: String, value: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick, modifier = modifier.semantics { role = Role.Button },
+        shape = RoundedCornerShape(12.dp), color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            }
+            Icon(icon, null, Modifier.size(20.dp), tint = colors.primary)
+        }
+    }
+}
+
 @Composable private fun DownloadQueueContent(vm: DanmuDownloadViewModel, tasks: List<DanmuDownloadTask>) {
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var deleting by remember { mutableStateOf<String?>(null) }

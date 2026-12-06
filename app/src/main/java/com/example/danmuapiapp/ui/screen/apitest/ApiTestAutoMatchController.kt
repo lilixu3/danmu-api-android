@@ -146,7 +146,7 @@ internal class ApiTestAutoMatchController(
                                 requestDurationMs = totalElapsed,
                                 posterUrl = selection.posterUrl,
                                 year = selection.year
-                            )
+                            ).copy(matchedFileName = trimmedFileName, matchedApiBase = base)
                         }
                     }
                 },

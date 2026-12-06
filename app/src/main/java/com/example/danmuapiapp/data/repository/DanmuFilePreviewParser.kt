@@ -41,6 +41,7 @@ object DanmuFilePreviewParser {
                 .copy(format = format)
             DanmuPayloadKind.Json -> parseJson(input, fileName, relativePath, bytes, safeLimit, format)
                 .copy(format = format)
+            DanmuPayloadKind.Ass -> parseAssPreview(input, fileName, relativePath, bytes, safeLimit)
             DanmuPayloadKind.Binary -> error("${format.label} 是二进制格式，不支持内容预览")
         }
     }

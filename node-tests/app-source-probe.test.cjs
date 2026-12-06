@@ -281,3 +281,29 @@ test('Bilibili anonymous nav is reachable when WBI keys are available; actual de
   assert.equal(denied.status,'restricted');assert.equal(denied.connected,true);
  }
 }));
+
+for (const [source, site, endpoint] of [
+ ['xigua','m.ixigua.com','https://api.ixigua.com/vapp/danmaku/'],
+ ['maiduidui','mob.mddcloud.com.cn','https://www.mddcloud.com.cn/oweApi/search/'],
+]) test(source+' reports independent site and business domain reachability',()=>fixture(async directory=>{
+ const domain = new URL(endpoint).hostname;
+ fs.writeFileSync(path.join(directory,'sources',source+'.js'), 'const endpoint='+JSON.stringify(endpoint));
+ for (const reachable of [site,domain]) {
+  const seen = [];
+  const result = await probeSource(source,{directory,env:{SOURCE_ORDER:source},snapshot:{},signal:new AbortController().signal,
+   fetchImpl:async (url, options)=>{
+    const host = new URL(url).hostname;
+    seen.push(host);
+    assert.equal(options.redirect,'manual');
+    if(host===domain)assert.equal(options.method,'HEAD');
+    if(host!==reachable)throw Error('offline');
+    return new Response(null,{status:host===domain?405:200});
+   }});
+  assert.deepEqual(seen.sort(),[site,domain].sort());
+  assert.equal(result.probeHost,domain);
+  assert.equal(result.siteHost,site);
+  assert.equal(result.connected,reachable===domain);
+  assert.equal(result.siteHttpStatus,reachable===site?200:undefined);
+  assert.equal(result.httpStatus,reachable===domain?405:undefined);
+ }
+}));

@@ -234,6 +234,7 @@ internal class DownloadQueueController(
             return
         }
         taskState.cancelRequested = true
+        taskState.activeRequestJob?.cancel()
         messages.progressSummary = "正在暂停..."
     }
 
@@ -281,6 +282,7 @@ internal class DownloadQueueController(
             return
         }
         taskState.cancelRequested = true
+        taskState.activeRequestJob?.cancel()
         messages.progressSummary = "正在取消剩余任务..."
     }
 

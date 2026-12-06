@@ -54,7 +54,9 @@ data class DanmuInsight(
     val comments: List<DanmuCommentItem>,
     val posterUrl: String = "",
     val year: String = "",
-    val resolvedEpisodeLabel: String = ""
+    val resolvedEpisodeLabel: String = "",
+    val matchedFileName: String = "",
+    val matchedApiBase: String = ""
 )
 
 data class TextPreview(

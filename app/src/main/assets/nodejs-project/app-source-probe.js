@@ -140,10 +140,34 @@ async function responsePrefix(response,limit=4096) {
  }finally{await reader.cancel().catch(()=>{});}
  return Buffer.concat(chunks,size).toString();
 }
-async function probeSource(source,{directory,env,snapshot,signal,fetchImpl=globalThis.fetch,resolveTarget=resolveCoreTarget}) {
+// Test both domains independently when the installed source declares the newer API.
+const businessDomains = {
+ xigua: {url:'https://api.ixigua.com/', declaration:'https://api.ixigua.com/vapp/danmaku/', label:'弹幕域名'},
+ maiduidui: {url:'https://www.mddcloud.com.cn/', declaration:'https://www.mddcloud.com.cn/oweApi/search/', label:'搜索域名'},
+};
+function businessDomainFor(source,directory) {
+ const domain=businessDomains[source];
+ if(!domain)return null;
+ try {
+  const code=fs.readFileSync(path.join(directory,'sources',source+'.js'),'utf8');
+  return code.includes(domain.declaration) ? domain : null;
+ } catch {return null;}
+}
+async function probeSource(source,options) {
+ const {directory,env}=options;
  if(!catalog(directory,env).sources.includes(source))throw new Error('未知来源');
  if(source==='local')return {source,status:'local',connected:true,route:'本地文件',region:'本机',reason:'本地弹幕无需联网'};
  const target=targetFor(source,directory,env);
+ const domain=businessDomainFor(source,directory);
+ if(!domain)return probeTarget(source,target,options);
+ const [site,business]=await Promise.all([
+  probeTarget(source,target,options,{redirect:"manual"}),
+  probeTarget(source,domain.url,options,{domainOnly:true,redirect:'manual'}),
+ ]);
+ return {...business,domainLabel:domain.label,siteHost:site.probeHost,siteHttpStatus:site.httpStatus};
+}
+
+async function probeTarget(source,target,{directory,env,snapshot,signal,fetchImpl=globalThis.fetch,resolveTarget=resolveCoreTarget},{domainOnly=false,redirect}={}) {
  const configurable=['custom','other','vod'].includes(source);
  const unconfigured={source,status:'unconfigured',connected:false,configurationRequired:true,route:'未检测',region:'未确认',reason:'来源地址未配置，请在配置管理中填写'};
  if(!target)return configurable ? unconfigured : {source,status:'unsupported',connected:false,route:'未检测',region:'未知',reason:'当前来源没有可安全探测的接口地址'};
@@ -188,6 +212,7 @@ async function probeSource(source,{directory,env,snapshot,signal,fetchImpl=globa
   let cloudflare=false;
   try {
    const response=await withSource(source,()=>withRoute(useLegacy?{mode:'inherit'}:route,()=>fetchImpl(useLegacy?legacy.url:req.url,{
+    ...(domainOnly ? {method:'HEAD'} : {}),redirect,
     headers:req.headers,signal:AbortSignal.any([signal,AbortSignal.timeout(source==='animeko'?3500:12000)])
    })));
    result.httpStatus=response.status;result.connected=true;
@@ -207,7 +232,9 @@ async function probeSource(source,{directory,env,snapshot,signal,fetchImpl=globa
     await response.body?.cancel().catch(()=>{});
    }
    const valid=validProbePayload(source,response.status,text);
-   if(response.status===403 && /1009|country.*banned|region.*(?:block|restrict)/i.test(text)) {
+   if(domainOnly) {
+    result.status='ok';result.reason='业务域名已响应；实际搜索或弹幕结果需通过业务请求验证';
+   } else if(response.status===403 && /1009|country.*banned|region.*(?:block|restrict)/i.test(text)) {
     result.status='restricted';result.reason='网络已通，源站限制当前出口地区';
    } else if(source==='tmdb' && response.status===401) {
     result.configurationRequired=!String(env.TMDB_API_KEY || '').trim();

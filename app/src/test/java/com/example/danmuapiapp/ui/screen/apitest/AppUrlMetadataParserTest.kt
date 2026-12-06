@@ -26,4 +26,25 @@ class AppUrlMetadataParserTest {
         assertNull(parseAppUrlMetadata(body, "https://www.bilibili.com/video/BVother"))
         assertNull(parseAppUrlMetadata(body.replace("\"success\":true", "\"success\":false"), url))
     }
+
+    @Test
+    fun `Hongguo uses core comment IDs for web videos and retains unresolved episode numbers`() {
+        val input = "https://www.hongguoduanju.com/player/100/200"
+        val body = """{"success":true,"appUrlMetadata":{"version":1,"inputUrl":"$input",
+            "selectedEpisodeId":"200","episodes":[
+            {"id":"200","url":"$input","number":1},
+            {"id":"pending-2","unavailable":true,"number":2},
+            {"id":"v1_web-id","commentId":903,"number":3},
+            {"id":"pending-4","unavailable":true,"number":4}
+        ]}}"""
+        val result = buildManualUrlDanmuSelection(input, parseAppUrlMetadata(body, input))
+        val rows = result.anime.directEpisodes
+        assertEquals(input, result.episode.directUrl)
+        assertEquals(listOf(1, 2, 3, 4), rows.map { it.episodeNumber })
+        assertEquals(listOf(2, 4), rows.filter { it.unavailable }.map { it.episodeNumber })
+        assertEquals("http://localhost/api/v2/comment/903?format=xml",
+            com.example.danmuapiapp.data.repository.buildDanmuCommentUrl("http://localhost",
+                com.example.danmuapiapp.domain.model.DanmuDownloadFormat.Xml, rows[2].episodeId, rows[2].directUrl))
+    }
+
 }

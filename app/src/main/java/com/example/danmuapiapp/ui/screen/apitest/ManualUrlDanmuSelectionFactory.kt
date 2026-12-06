@@ -11,7 +11,9 @@ internal data class UrlDanmuEpisode(
     val number: Int = 1,
     val label: String = "",
     val group: String = "",
-    val posterUrl: String = ""
+    val posterUrl: String = "",
+    val commentId: Long? = null,
+    val unavailable: Boolean = false
 )
 
 internal data class UrlDanmuMetadata(
@@ -41,22 +43,26 @@ internal fun buildManualUrlDanmuSelection(
     val title = metadata?.title?.ifBlank { null } ?: inputUrl
     val directUrl = metadata?.canonicalUrl?.ifBlank { null } ?: inputUrl
     val animeId = negativeStableId("$source:$directUrl")
-    val episodes = metadata?.episodes.orEmpty().filter { it.url.startsWith("https://") || it.url.startsWith("http://") }
-        .distinctBy { it.url }.map { ep ->
-            DownloadEpisodeCandidate(
-                episodeId = negativeStableId("$source:${ep.id}:${ep.url}"),
-                episodeNumber = ep.number,
-                title = listOf(ep.group, ep.title).filter { it.isNotBlank() }.joinToString(" · "),
-                source = source,
-                directUrl = ep.url,
-                sourceUrl = ep.url,
-                posterUrl = metadata?.posterUrl.orEmpty().ifBlank { ep.posterUrl },
-                year = metadata?.year.orEmpty(),
-                resolvedEpisodeLabel = ep.label
-            )
-        }
-    val selectedUrl = metadata?.episodes?.firstOrNull { it.id == metadata.selectedEpisodeId }?.url
-    val selected = episodes.firstOrNull { it.directUrl == selectedUrl }
+    val episodes = metadata?.episodes.orEmpty().filter {
+        it.url.startsWith("https://") || it.url.startsWith("http://") || it.commentId != null || it.unavailable
+    }.distinctBy { it.url.ifBlank { it.id } }.map { ep ->
+        DownloadEpisodeCandidate(
+            episodeId = ep.commentId ?: negativeStableId("$source:${ep.id}:${ep.url}"),
+            episodeNumber = ep.number,
+            title = listOf(ep.group, ep.title).filter { it.isNotBlank() }.joinToString(" · "),
+            source = source,
+            directUrl = ep.url,
+            unavailable = ep.unavailable,
+            sourceUrl = ep.url,
+            posterUrl = metadata?.posterUrl.orEmpty().ifBlank { ep.posterUrl },
+            year = metadata?.year.orEmpty(),
+            resolvedEpisodeLabel = ep.label
+        )
+    }
+    val selectedRow = metadata?.episodes?.firstOrNull { it.id == metadata.selectedEpisodeId && !it.unavailable }
+    val selected = selectedRow?.let { row ->
+        episodes.firstOrNull { if (row.commentId != null) it.episodeId == row.commentId else it.directUrl == row.url }
+    }
     val notice = metadata?.notice?.ifBlank { null } ?: when {
         metadata == null -> "未取得视频资料，仍可通过原链接获取弹幕"
         !metadata.episodesComplete && episodes.isEmpty() -> "仅显示当前链接，完整分集暂不可用"
@@ -71,7 +77,7 @@ internal fun buildManualUrlDanmuSelection(
         sourceLabel = source,
         year = metadata?.year.orEmpty(),
         episodeLabel = selected?.resolvedEpisodeLabel ?: metadata?.episodeLabel.orEmpty(),
-        directUrl = selected?.directUrl ?: directUrl,
+        directUrl = selected?.directUrl?.takeIf { it.isNotBlank() } ?: directUrl,
         resolvedEpisodeTitle = selected?.title ?: metadata?.episodeTitle.orEmpty(),
         directEpisodes = episodes,
         directMetadataNotice = notice

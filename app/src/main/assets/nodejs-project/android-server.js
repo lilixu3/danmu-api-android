@@ -252,6 +252,7 @@ async function _loadHandleRequestForVariant(options = {}) {
     if (forceReload) {
       workerUrl.searchParams.set('v', String(reloadTag));
     }
+    require('./app-ass-export.js').installAssExport(path.join(__dirname, i.dir));
     const mod = await import(workerUrl.href);
     const coreHandler = typeof mod.handleRequestWithTrace === 'function' ? mod.handleRequestWithTrace : mod.handleRequest;
     if (typeof coreHandler !== 'function') {
@@ -259,6 +260,7 @@ async function _loadHandleRequestForVariant(options = {}) {
     }
     const coreDir = path.join(__dirname, i.dir);
     await require('./app-proxy-routing.js').bindCoreSourceContext(coreDir);
+    const recordsHandler = require('./app-request-records.js').wrapRequestRecordDurations(coreHandler, coreDir);
     let coreGlobals = null;
     for (const globalsRel of ['configs/globals.js', 'config/globals.js']) {
       try {
@@ -275,7 +277,7 @@ async function _loadHandleRequestForVariant(options = {}) {
     }
     return {
       handler: _wrapDirectFavoritePersistence(require('./app-url-metadata.js').wrapUrlMetadata(
-        require('./app-series-refresh.js').wrapSeriesRefresh(coreHandler, coreDir, mod.handleRequestWithTrace && mod.handleRequest),
+        require('./app-series-refresh.js').wrapSeriesRefresh(recordsHandler, coreDir, mod.handleRequestWithTrace && mod.handleRequest),
         coreDir)),
       info: i,
       variantKey,

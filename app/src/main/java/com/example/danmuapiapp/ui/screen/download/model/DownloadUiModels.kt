@@ -29,7 +29,8 @@ data class DownloadEpisodeCandidate(
     val sourceUrl: String = "",
     val posterUrl: String = "",
     val year: String = "",
-    val resolvedEpisodeLabel: String = ""
+    val resolvedEpisodeLabel: String = "",
+    val unavailable: Boolean = false
 )
 
 enum class EpisodeDownloadState {

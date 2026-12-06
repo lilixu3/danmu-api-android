@@ -133,7 +133,7 @@ internal object DownloadDirectoryScanner {
     fun isPlausiblePrefix(prefix: ByteArray, format: DanmuDownloadFormat): Boolean {
         if (prefix.isEmpty()) return false
         if (format == DanmuDownloadFormat.DanuniBinPb) return true
-        val text = prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+        val text by lazy { prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart() }
         return when (format) {
             DanmuDownloadFormat.Xml,
             DanmuDownloadFormat.BiliXml -> text.startsWith("<?xml") || text.startsWith("<i")
@@ -145,6 +145,7 @@ internal object DownloadDirectoryScanner {
                 text.startsWith("{") && text.contains("\"data\"") && text.contains("\"danmu\"")
             DanmuDownloadFormat.DanuniJson -> text.startsWith("[")
             DanmuDownloadFormat.DplayerJson -> text.startsWith("{") && text.contains("\"data\"")
+            DanmuDownloadFormat.Ass -> hasAssHeader(prefix)
             DanmuDownloadFormat.DanuniBinPb -> true
         }
     }

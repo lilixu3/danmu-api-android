@@ -132,7 +132,7 @@ internal fun PushEpisodePage(
                             }
                             ApiAction("推送", Icons.Rounded.CloudUpload,
                                 { viewModel.pushEpisode(target, source, episode, offset, font, defaultFont) },
-                                busy = episode.episodeId in viewModel.pushingEpisodeIds)
+                                enabled = !episode.unavailable, busy = episode.episodeId in viewModel.pushingEpisodeIds)
                         }
                     }
                 }

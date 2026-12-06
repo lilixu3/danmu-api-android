@@ -532,6 +532,7 @@ class PushDanmuViewModel @Inject constructor(
         fontRaw: String,
         envDanmuFontSize: Int?
     ) {
+        if (episode.unavailable) return
         if (isSearching || isLoadingEpisodes) return
         if (pushingEpisodeIds.contains(episode.episodeId)) return
 

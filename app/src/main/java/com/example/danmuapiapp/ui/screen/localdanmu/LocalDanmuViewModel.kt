@@ -15,7 +15,6 @@ import com.example.danmuapiapp.domain.model.LocalDanmuEditScope
 import com.example.danmuapiapp.domain.model.LocalDanmuGroup
 import com.example.danmuapiapp.domain.model.LocalDanmuMetadataPatch
 import com.example.danmuapiapp.domain.model.LocalDanmuResource
-import com.example.danmuapiapp.domain.model.LocalDanmuResourceKey
 import com.example.danmuapiapp.domain.model.LocalDanmuSnapshot
 import com.example.danmuapiapp.domain.model.LocalDanmuType
 import com.example.danmuapiapp.domain.repository.LocalDanmuRepository
@@ -502,14 +501,14 @@ class LocalDanmuViewModel @Inject constructor(
     }
 
     fun requestDeleteSeries(group: LocalDanmuGroup) {
-        val normalizedTitle = LocalDanmuResourceKey.normalizeKey(group.title)
-        val resources = _uiState.value.snapshot.resources.filter { resource ->
-            LocalDanmuResourceKey.normalizeKey(resource.title) == normalizedTitle &&
-                resource.year == group.year &&
-                LocalDanmuResourceKey.normalizeType(resource.type) ==
-                LocalDanmuResourceKey.normalizeType(group.type)
+        _uiState.update { state ->
+            if (group !in state.snapshot.groups) return@update state
+            val resources = state.snapshot.groups
+                .filter { it.title == group.title && it.year == group.year && it.type == group.type }
+                .flatMap { it.episodes }
+                .distinctBy { it.resourceKey }
+            state.copy(pendingDeleteResources = resources)
         }
-        _uiState.update { it.copy(pendingDeleteResources = resources) }
     }
 
     fun dismissDelete() {

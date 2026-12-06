@@ -160,3 +160,29 @@ test('UGC season tracking parameter cannot turn a video URL into an unrelated PG
   assert.ok(requested[0].includes('/x/web-interface/view'));
   assert.equal(r.title,'康斯坦丁');assert.equal(r.episodes.length,2);
 });
+
+test('Hongguo registers web VIDs with the core and preserves each unresolved position', async () => {
+  const rows = [{index:1,vid:'501'}, {index:2,vid:'__unresolved__'},
+    {index:3,vid:'v1_web-42',duration:98,title:'重逢'}, {index:4,vid:'__unresolved__'}];
+  const url = 'https://www.hongguoduanju.com/player/100/501';
+  const source = {getEpisodes:async () => ({episodes:rows,totalCount:4,resolvedCount:2})};
+  const d = deps('', source);
+  let saves = 0;
+  d.persistHongguoEpisodeIds = async () => { saves++; };
+  d.registerHongguoEpisode = async (series, row) => {
+    assert.equal(series,'100');
+    assert.equal(row,rows[2]);
+    return 901;
+  };
+  const result = await resolveUrlMetadata(url,d);
+  assert.equal(saves,1);
+  assert.equal(result.selectedEpisodeId,'501');
+  assert.deepEqual(result.episodes.map(e=>e.number),[1,2,3,4]);
+  assert.deepEqual(result.episodes.filter(e=>e.unavailable).map(e=>e.id),['pending-2','pending-4']);
+  assert.equal(result.episodes[2].commentId,901);
+  assert.equal(result.episodes[2].url,'');
+  assert.equal(result.episodesComplete,false);
+  const older = await resolveUrlMetadata(url,deps('', source));
+  assert.equal(older.episodes[2].unavailable,true);
+  assert.equal(older.episodes[2].url,'');
+});

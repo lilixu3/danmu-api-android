@@ -334,7 +334,7 @@ function createHttpRoutes(options) {
       for (const key of ['offset', 'danmu_offset', 'offsetMs', 'offset_ms', 'fontSize', 'font_size', 'fontsize']) {
         cleanUrl.searchParams.delete(key);
       }
-      const coreRequest = new Request(cleanUrl.toString(), { method, headers, body });
+      const coreRequest = new Request(cleanUrl.toString(), { method, headers, body, signal: requestOptions.signal });
       try {
         coreResponse = await handler(coreRequest, getEnvSnapshot(), 'node', clientIp);
       } finally {
@@ -356,7 +356,7 @@ function createHttpRoutes(options) {
       return;
     }
 
-    const coreRequest = new Request(fullUrl.toString(), { method, headers, body });
+    const coreRequest = new Request(fullUrl.toString(), { method, headers, body, signal: requestOptions.signal });
     try {
       coreResponse = await handler(coreRequest, getEnvSnapshot(), 'node', clientIp);
     } finally {
@@ -481,17 +481,18 @@ function createHttpRoutes(options) {
           return;
         }
 
-        await forwardToCore({
-          req,
-          res,
-          fullUrl,
-          strippedPathname,
-          clientIp,
-          method,
-          headers,
-          body,
-        });
+        const controller = new AbortController();
+        const disconnect = () => { if (!res.writableEnded) controller.abort(); };
+        res.once('close', disconnect);
+        try {
+          await require('./app-ass-export.js').requestSignals.run(controller.signal, () => forwardToCore({
+            req, res, fullUrl, strippedPathname, clientIp, method, headers, body, signal: controller.signal,
+          }));
+        } finally {
+          res.off('close', disconnect);
+        }
       } catch (error) {
+        if (res.destroyed) return;
         res.statusCode = 500;
         res.setHeader('content-type', 'text/plain; charset=utf-8');
         res.end(`danmu_api server error: ${error?.stack || error}`);

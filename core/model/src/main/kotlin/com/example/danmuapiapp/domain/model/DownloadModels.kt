@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 enum class DanmuPayloadKind {
     Json,
     Xml,
+    Ass,
     Binary
 }
 
@@ -28,6 +29,13 @@ enum class DanmuDownloadFormat(
         extension = "xml",
         mimeType = "application/xml",
         payloadKind = DanmuPayloadKind.Xml
+    ),
+    Ass(
+        value = "ass",
+        label = "ASS 字幕",
+        extension = "ass",
+        mimeType = "text/x-ssa",
+        payloadKind = DanmuPayloadKind.Ass
     ),
     ArtplayerJson(
         value = "artplayer.json",

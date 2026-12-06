@@ -22,16 +22,16 @@ internal class DownloadEpisodeSelectionController(
 ) {
 
     fun selectAllVisible() {
-        state.selectedEpisodeIds = state.selectedEpisodeIds + visibleEpisodes().map { it.episodeId }
+        state.selectedEpisodeIds = state.selectedEpisodeIds + selectableEpisodes().map { it.episodeId }
     }
 
     fun invertVisibleSelection() {
-        val visible = visibleEpisodes().map { it.episodeId }.toSet()
+        val visible = selectableEpisodes().map { it.episodeId }.toSet()
         state.selectedEpisodeIds = (state.selectedEpisodeIds - visible) + (visible - state.selectedEpisodeIds)
     }
 
     fun selectUndownloadedEpisodes() {
-        state.selectedEpisodeIds = visibleEpisodes()
+        state.selectedEpisodeIds = selectableEpisodes()
             .filter { !episodeUiState(it).downloadedBefore && episodeUiState(it).state != EpisodeDownloadState.Success }
             .map { it.episodeId }
             .toSet()
@@ -39,10 +39,11 @@ internal class DownloadEpisodeSelectionController(
 
     fun selectSourceFilter(value: String?) {
         state.sourceFilter = value
-        state.selectedEpisodeIds = state.selectedEpisodeIds.intersect(visibleEpisodes().map { it.episodeId }.toSet())
+        state.selectedEpisodeIds = state.selectedEpisodeIds.intersect(selectableEpisodes().map { it.episodeId }.toSet())
     }
 
     fun toggleEpisodeSelection(episodeId: Long) {
+        if (selectableEpisodes().none { it.episodeId == episodeId }) return
         state.selectedEpisodeIds = if (state.selectedEpisodeIds.contains(episodeId)) {
             state.selectedEpisodeIds - episodeId
         } else {
@@ -51,7 +52,7 @@ internal class DownloadEpisodeSelectionController(
     }
 
     fun toggleSelectAllVisible() {
-        val visibleIds = visibleEpisodes().map { it.episodeId }.toSet()
+        val visibleIds = selectableEpisodes().map { it.episodeId }.toSet()
         if (visibleIds.isEmpty()) return
         val allSelected = visibleIds.all { state.selectedEpisodeIds.contains(it) }
         state.selectedEpisodeIds = if (allSelected) {
@@ -66,12 +67,12 @@ internal class DownloadEpisodeSelectionController(
     }
 
     fun setEpisodeSelection(ids: Set<Long>) {
-        state.selectedEpisodeIds = ids.intersect(visibleEpisodes().map { it.episodeId }.toSet())
+        state.selectedEpisodeIds = ids.intersect(selectableEpisodes().map { it.episodeId }.toSet())
     }
 
     fun selectFailedVisibleEpisodes() {
         if (taskState.isDownloading) return
-        val failedIds = visibleEpisodes().filter { episode ->
+        val failedIds = selectableEpisodes().filter { episode ->
             episodeStore.stateOf(episode) == EpisodeDownloadState.Failed
         }.map { it.episodeId }.toSet()
         state.selectedEpisodeIds = failedIds
@@ -80,7 +81,7 @@ internal class DownloadEpisodeSelectionController(
 
     fun selectUnfinishedVisibleEpisodes() {
         if (taskState.isDownloading) return
-        val ids = visibleEpisodes().filter { episode ->
+        val ids = selectableEpisodes().filter { episode ->
             when (episodeStore.stateOf(episode)) {
                 EpisodeDownloadState.Success, EpisodeDownloadState.Skipped -> false
                 else -> true
@@ -92,7 +93,7 @@ internal class DownloadEpisodeSelectionController(
 
     fun retryFailedVisibleEpisodes() {
         if (taskState.isDownloading || state.isSearching || state.isLoadingEpisodes) return
-        val visibleEpisodeIds = visibleEpisodes().map { it.episodeId }.toSet()
+        val visibleEpisodeIds = selectableEpisodes().map { it.episodeId }.toSet()
         val failedTaskIds = queueTasks()
             .filter { task ->
                 visibleEpisodeIds.contains(task.episodeId) && task.statusEnum() == DownloadQueueStatus.Failed
@@ -113,7 +114,7 @@ internal class DownloadEpisodeSelectionController(
 
         val anime = state.currentAnime
         val apiBase = resolveApiBaseUrl()
-        val failedEpisodes = visibleEpisodes().filter { episode ->
+        val failedEpisodes = selectableEpisodes().filter { episode ->
             episodeStore.stateOf(episode) == EpisodeDownloadState.Failed
         }
         if (anime == null || apiBase == null || failedEpisodes.isEmpty()) {
@@ -147,7 +148,7 @@ internal class DownloadEpisodeSelectionController(
     }
 
     fun visibleStateSummary(): EpisodeStateSummary {
-        val visible = visibleEpisodes()
+        val visible = selectableEpisodes()
         var idle = 0
         var queued = 0
         var running = 0
@@ -185,6 +186,8 @@ internal class DownloadEpisodeSelectionController(
             .sortedBy { it.lowercase() }
     }
 
+    private fun selectableEpisodes() = visibleEpisodes().filterNot { it.unavailable }
+
     fun visibleEpisodes(): List<DownloadEpisodeCandidate> {
         val filter = state.sourceFilter
         if (filter.isNullOrBlank()) return state.episodeCandidates
@@ -207,7 +210,7 @@ internal class DownloadEpisodeSelectionController(
             return false
         }
 
-        val selectedList = visibleEpisodes().filter { state.selectedEpisodeIds.contains(it.episodeId) }
+        val selectedList = selectableEpisodes().filter { state.selectedEpisodeIds.contains(it.episodeId) }
         if (selectedList.isEmpty()) {
             messages.errorMessage = "请至少选择一集"
             return false

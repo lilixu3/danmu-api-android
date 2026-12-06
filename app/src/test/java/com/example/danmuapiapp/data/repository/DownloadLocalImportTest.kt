@@ -119,4 +119,22 @@ class DownloadLocalImportTest {
         assertEquals(2023, DownloadLocalImportPlanner.metadata(input.copy(fileName = "E01.xml")).year)
         assertEquals(2024, DownloadLocalImportPlanner.metadata(input.copy(fileName = "同名剧(2024)_E01.xml")).year)
     }
+
+    @Test fun `dated dotted and long titles keep distinct import identities`() {
+        val prefix = "长".repeat(181)
+        val titles = listOf("Mr. Robot", "Mr. Holmes", "Manual.json", "Manual.xml", prefix + "甲", prefix + "乙")
+        val resources = titles.mapIndexed { index, title ->
+            LocalDanmuResource("opaque-$index", title = title, year = 2024, type = "tv", season = 1, episode = 1)
+        }
+        val existing = DownloadLocalImportPlanner.existingKeys(resources)
+        titles.forEachIndexed { index, title ->
+            val name = "${title}(2024)_E01.bili.xml"
+            for (record in listOf(record(name), record("01.json").copy(relativePath = "$title/01.json", animeTitle = "$title(2024)"))) {
+                assertEquals(title, DownloadLocalImportPlanner.metadata(record).title)
+                assertEquals("opaque-$index", existing[DownloadLocalImportPlanner.key(record)])
+            }
+        }
+        assertEquals("Manual.xml", LocalDanmuMetadataResolver.resolve("Manual.xml.json").title)
+    }
+
 }

@@ -9,13 +9,16 @@ import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
 import com.example.danmuapiapp.domain.model.DownloadConflictPolicy
 import com.example.danmuapiapp.domain.model.DownloadThrottlePreset
 import com.example.danmuapiapp.domain.repository.DanmuDownloadRepository
+import com.example.danmuapiapp.data.util.DotEnvCodec
+import com.example.danmuapiapp.domain.repository.EnvConfigRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class DownloadSettingsViewModel @Inject constructor(
-    private val repository: DanmuDownloadRepository
+    private val repository: DanmuDownloadRepository,
+    private val coreConfig: EnvConfigRepository
 ) : ViewModel() {
 
     val settings = repository.settings
@@ -48,6 +51,13 @@ class DownloadSettingsViewModel @Inject constructor(
         repository.clearSaveTreeUri()
         repository.setSaveDirPath("")
         operationMessage = "已清空下载目录"
+    }
+
+    internal suspend fun readAssSettings() = coreConfig.readCurrentRawContent().map(DotEnvCodec::parse)
+
+    internal suspend fun saveAssSettings(changes: Map<AssExportField, String>): Result<String> {
+        val current = coreConfig.readCurrentRawContent().getOrElse { return Result.failure(it) }
+        return coreConfig.saveRawContent(updateAssSettings(current, changes))
     }
 
     fun setDefaultFormat(format: DanmuDownloadFormat) {

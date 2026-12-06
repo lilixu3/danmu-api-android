@@ -95,19 +95,24 @@ function episode(id, title, url, number, extra = {}) {
   return { id: text(id), title: text(title), url, number: Number(number) || 1, label: '', group: '', posterUrl: '', ...extra };
 }
 function finish(result, inputUrl, canonicalUrl, platform) {
-  let episodes = list(result.episodes).filter(ep => ep.id && ep.url && platformFor(ep.url)?.[0] === platform[0]);
-  episodes = episodes.filter((ep, i) => episodes.findIndex(other => identity(other.url) === identity(ep.url)) === i);
+  const episodeKey = ep => ep.url ? identity(ep.url) : ep.id;
+  let episodes = list(result.episodes).filter(ep => ep.id && (
+    (ep.url && platformFor(ep.url)?.[0] === platform[0]) ||
+    (platform[0] === 'hongguo' && (ep.commentId || ep.unavailable))
+  ));
+  episodes = episodes.filter((ep, i) => episodes.findIndex(other => episodeKey(other) === episodeKey(ep)) === i);
   const selected = episodes.find(ep => result.selectedEpisodeId ? ep.id === result.selectedEpisodeId : identity(ep.url) === identity(canonicalUrl));
   const missing = episodes.length && !selected && !result.isSeries;
   // A list without the requested episode must not silently replace the original link with episode 1.
-  if (missing) episodes = [];
+  // Partial Hongguo catalogs can omit the input VID. Keep known slots and retain the original link.
+  if (missing && platform[0] !== 'hongguo') episodes = [];
   return {
     version: 1, inputUrl, canonicalUrl: selected?.url || canonicalUrl, platformLabel: platform[1],
     title: text(result.title), posterUrl: absolute(result.posterUrl, canonicalUrl), year: text(result.year),
     episodeTitle: selected?.title || text(result.episodeTitle) || text(result.title),
     episodeLabel: selected?.label || '', selectedEpisodeId: selected?.id || '', episodes,
     episodesComplete: !!result.episodesComplete && !missing && episodes.length > 0,
-    notice: missing ? '未找到链接指定的分集，保留原链接获取弹幕' :
+    notice: missing ? (episodes.length ? '分集列表暂未包含当前链接，可选择其他已解析集' : '未找到链接指定的分集，保留原链接获取弹幕') :
       !episodes.length ? '仅显示当前链接，完整分集暂不可用' :
       result.episodesComplete ? '' : `已获取 ${episodes.length} 个播放条目，分集完整性尚未确认`
   };
@@ -121,6 +126,22 @@ async function loadCore(directory) {
   let globals = {};
   try { globals = (await load('configs/globals.js')).globals || {}; } catch {}
   return {
+    async registerHongguoEpisode(seriesId, row) {
+      const { createHongguoEpisodeId } = await load('sources/hongguo.js');
+      const { addEpisode } = await load('utils/cache-util.js');
+      const target = createHongguoEpisodeId(seriesId, row.vid, row.duration);
+      const title = `第${row.index}集${row.title ? " " + row.title : ""}`;
+      return addEpisode(target, `【hongguo】 ${title}`)?.id;
+    },
+    async persistHongguoEpisodeIds() {
+      // Use the core's configured cache backends so queued downloads retain their IDs after restart.
+      const options = { keys: ['episodeIds', 'episodeNum'] };
+      const writes = [];
+      if (globals.localCacheValid) writes.push(load('utils/cache-util.js').then(m => m.updateLocalCaches(options)));
+      if (globals.redisValid) writes.push(load('utils/redis-util.js').then(m => m.updateRedisCaches(options)));
+      if (globals.localRedisValid) writes.push(load('utils/local-redis-util.js').then(m => m.updateLocalRedisCaches(options)));
+      await Promise.allSettled(writes);
+    },
     async get(url) {
       const headers = { 'User-Agent': UA, Referer: new URL(url).origin + '/' };
       if (platformFor(url)?.[0] === 'bilibili' && globals.bilibliCookie) headers.Cookie = globals.bilibliCookie;
@@ -305,9 +326,26 @@ async function resolveUrlMetadata(inputUrl, deps) {
         const ids = u.pathname.match(/\/player\/(\d+)\/(\d+)/);
         if (!ids) break;
         const data = await episodesFor(ids[1]);
-        result = { posterUrl: data.imageUrl, year: data.year,
-          episodes: list(data.episodes).map(e => episode(e.vid, e.title || `第${e.index}集`,
-            `https://www.hongguoduanju.com/player/${ids[1]}/${e.vid}`, e.index)) };
+        const episodes = await Promise.all(list(data?.episodes).map(async e => {
+          const title = e.title || `第${e.index}集`;
+          if (/^\d+$/.test(e.vid)) {
+            return episode(e.vid, title, `https://www.hongguoduanju.com/player/${ids[1]}/${e.vid}`, e.index);
+          }
+          if (/^v1_[\w-]+$/.test(e.vid)) {
+            try {
+              const commentId = await deps.registerHongguoEpisode?.(ids[1], e);
+              if (Number.isSafeInteger(commentId) && commentId > 0) {
+                return episode(e.vid, title, '', e.index, { commentId });
+              }
+            } catch { /* A core without episode ID registration can still display this slot. */ }
+          }
+          return episode(`pending-${e.index}`, title, '', e.index, { unavailable: true });
+        }));
+        if (episodes.some(ep => ep.commentId)) await deps.persistHongguoEpisodeIds?.();
+        result = { posterUrl: data?.imageUrl, year: data?.year, episodes,
+          episodesComplete: episodes.length > 0 && data.resolvedCount === episodes.length &&
+            data.totalCount === episodes.length && episodes.every(ep => !ep.unavailable) };
+
         break;
       }
       case 'bahamut': {

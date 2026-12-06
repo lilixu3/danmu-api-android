@@ -112,7 +112,7 @@ internal fun parseFavoriteListResponse(raw: String): ApiTestFavoriteList {
 internal fun parseFavoriteMutationMessage(raw: String, fallback: String): String {
     val root = JSONObject(raw)
     require(root.optBoolean("success", false)) {
-        readFavoriteResponseMessage(root, fallback)
+        readFavoriteResponseMessage(root, "收藏操作失败")
     }
     return readFavoriteResponseMessage(root, fallback)
 }

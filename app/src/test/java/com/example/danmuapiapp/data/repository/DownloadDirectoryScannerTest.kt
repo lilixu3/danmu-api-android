@@ -201,6 +201,7 @@ class DownloadDirectoryScannerTest {
             DanmuDownloadFormat.BahaJson to "{\"data\":{\"danmu\":[",
             DanmuDownloadFormat.DanuniJson to "[",
             DanmuDownloadFormat.DplayerJson to "{\"data\":[",
+            DanmuDownloadFormat.Ass to "[Script Info]\n[Events]",
             DanmuDownloadFormat.DanuniBinPb to "\u000a\u0001"
         )
 

@@ -9,19 +9,16 @@ import java.util.Locale
  */
 object LocalDanmuResourceKey {
 
-    private val trailingExtensionRegex = Regex("\\.[^.\\n]+$")
     private val invalidKeyCharsRegex = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]+")
     private val whitespaceRegex = Regex("\\s+")
 
     fun normalizeKey(value: String?): String {
         val raw = value.orEmpty()
-        val withoutExtension = trailingExtensionRegex.replace(raw, "")
-        return Normalizer.normalize(withoutExtension, Normalizer.Form.NFKC)
+        return Normalizer.normalize(raw, Normalizer.Form.NFKC)
             .trim()
             .lowercase(Locale.ROOT)
             .replace(invalidKeyCharsRegex, " ")
             .replace(whitespaceRegex, " ")
-            .take(180)
     }
 
     fun normalizeType(value: String?): String {
@@ -31,6 +28,8 @@ object LocalDanmuResourceKey {
             "movie", "film", "电影", "劇場版", "剧场版" -> LocalDanmuType.Movie.wire
             "tv", "电视剧", "電視劇", "番剧", "番劇", "anime", "动画", "動畫", "动漫", "動漫", "series" ->
                 LocalDanmuType.Tv.wire
+            "ova", "oad" -> "ova"
+            "special", "sp", "特别篇", "特別篇" -> "special"
             else -> raw
         }
     }

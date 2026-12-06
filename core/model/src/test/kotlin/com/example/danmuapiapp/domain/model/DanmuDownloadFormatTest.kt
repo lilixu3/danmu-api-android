@@ -14,6 +14,7 @@ class DanmuDownloadFormatTest {
             setOf(
                 "json",
                 "xml",
+                "ass",
                 "artplayer.json",
                 "baha.json",
                 "bili.xml",
@@ -42,7 +43,7 @@ class DanmuDownloadFormatTest {
             DanmuDownloadFormat.fromFileName("episode.danuni.binpb")
         )
         assertEquals(DanmuDownloadFormat.Json, DanmuDownloadFormat.fromFileName("episode.json"))
-        assertNull(DanmuDownloadFormat.fromFileName("episode.ass"))
+        assertEquals(DanmuDownloadFormat.Ass, DanmuDownloadFormat.fromFileName("episode.ASS"))
     }
 
     @Test

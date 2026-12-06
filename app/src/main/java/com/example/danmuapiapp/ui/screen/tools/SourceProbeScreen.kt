@@ -183,8 +183,11 @@ fun SourceProbeScreen(onBack: () -> Unit) {
                             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(result?.reason ?: "点击下方探测，只检查这个来源。", style = MaterialTheme.typography.bodyMedium)
                                 result?.let {
-                                    if (it.probeHost.isNotBlank()) ProbeDetail("目标域名", it.probeHost)
-                                    it.httpStatus?.let { code -> ProbeDetail("接口响应", "HTTP $code") }
+                                    if (it.siteHost.isNotBlank()) {
+                                        ProbeDetail("站点", "${it.siteHost} · " + (it.siteHttpStatus?.let { code -> "HTTP $code" } ?: "未响应"))
+                                    }
+                                    if (it.probeHost.isNotBlank()) ProbeDetail(it.domainLabel.ifBlank { "目标域名" }, it.probeHost)
+                                    it.httpStatus?.let { code -> ProbeDetail(if (it.domainLabel.isBlank()) "接口响应" else "域名响应", "HTTP $code") }
                                     ProbeDetail("App 线路", when (it.routeType) { "app" -> "本 App 配置的代理节点"; "core" -> "核心配置的代理"; "enhanced" -> "增强直连"; "direct" -> "普通直连"; else -> it.route })
                                     if (source != "local") {
                                         ProbeDetail("外部网络", it.external)

@@ -1,6 +1,7 @@
 [
   "android-server.js",
   "app-access-control.js",
+  "app-ass-export.js",
   "app-config-runtime.js",
   "app-danmaku-cache.js",
   "app-http-routes.js",
@@ -12,6 +13,7 @@
   "app-outbound-runtime.js",
   "app-proxy-helper.js",
   "app-proxy-routing.js",
+  "app-request-records.js",
   "app-runtime-context.js",
   "app-series-refresh.js",
   "app-server-logging.js",

@@ -72,10 +72,11 @@ internal fun RequestRecordListCard(
                     fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 record.fileNameMatch?.let { FileMatchTitle(it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("客户端 · " + record.scene.removePrefix("外部调用/"), style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("客户端 · " + record.scene.removePrefix("外部调用/"), modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("·", color = colors.outline)
-                    Text(record.durationMs?.let { "$it ms" } ?: "耗时未记录",
+                    Text(record.durationMs?.let { "总耗时 $it ms" } ?: "耗时未记录",
                         style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }
             }

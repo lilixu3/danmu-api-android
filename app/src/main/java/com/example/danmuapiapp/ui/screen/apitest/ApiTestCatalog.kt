@@ -45,7 +45,9 @@ object ApiTestCatalog {
                     label = "关键词",
                     required = true,
                     placeholder = "示例：凡人修仙传"
-                )
+                ),
+                ApiParamConfig(name = "season", label = "季数（可选）", placeholder = "例如 2"),
+                ApiParamConfig(name = "episode", label = "集数（可选）", placeholder = "例如 3")
             )
         ),
         ApiEndpointConfig(

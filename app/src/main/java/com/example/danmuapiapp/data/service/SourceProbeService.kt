@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
 data class SourceProbeResult(val source: String,val status: String,val connected: Boolean,val durationMs: Long?,val route: String,
     val routeType: String,val region: String,val regionNote: String,val reason: String,val external: String,val testedAt: Long = System.currentTimeMillis(),
     val regionEvidence: String = "unknown",val regionHost: String = "",val probeHost: String = "",val httpStatus: Int? = null,
-    val configurationRequired: Boolean = false) {
+    val configurationRequired: Boolean = false, val domainLabel: String = "", val siteHost: String = "",
+    val siteHttpStatus: Int? = null) {
     fun connectivityResult() = AppOutboundConnectivityResult(source, connected && status != "failed", durationMs.takeIf { connected && status != "failed" }, reason, configurationRequired, unconfirmed = status == "unsupported")
 }
 object SourceProbeService {
@@ -69,4 +70,6 @@ internal fun decodeSourceProbeResult(source: String, o: JSONObject, external: St
     SourceProbeResult(source, o.optString("status", "failed"), o.optBoolean("connected"), o.optLong("durationMs", -1).takeIf { it >= 0 },
         o.optString("route", "未知"), o.optString("routeType"), o.optString("region", "未知"), o.optString("regionNote"), o.optString("reason"), external,
         regionEvidence = o.optString("regionEvidence", "unknown"), regionHost = o.optString("regionHost"), probeHost = o.optString("probeHost"),
+        domainLabel = o.optString("domainLabel"), siteHost = o.optString("siteHost"),
+        siteHttpStatus = o.optInt("siteHttpStatus").takeIf { it in 100..599 },
         httpStatus = o.optInt("httpStatus", 0).takeIf { it > 0 }, configurationRequired = o.optBoolean("configurationRequired") || o.optString("status") == "unconfigured")

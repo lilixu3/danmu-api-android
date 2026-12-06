@@ -155,6 +155,8 @@ private fun CandidateList(label: String, items: List<TraceValue>, count: Int) {
 }
 
 private val traceFieldLabels = mapOf(
+    "legacyRequestTitle" to "清理前剧名", "requestTitle" to "翻译前剧名",
+    "candidateYears" to "候选年份", "partialScan" to "因版本歧义停止扫描",
     "q" to "搜索词", "keyword" to "搜索词", "season" to "季",
     "episode" to "集", "year" to "年份", "animeId" to "剧集 ID",
     "fileName" to "文件名", "sources" to "检索源", "rawCount" to "原始候选",

@@ -167,10 +167,20 @@ for (const worker of [false, true]) test(`fresh searches use the core trace entr
     }
     export function handleRequestWithTrace(req) {
       if (!new URL(req.url).pathname.startsWith('/user/')) return Response.json({success:false},{status:401});
+      if (new URL(req.url).pathname.endsWith('/api/reqrecords')) {
+        return Response.json({todayReqNum:1000, records:[
+          {requestId:'restored', params:'***'}, {requestId:'fast'}, {requestId:'expired'},
+          {requestId:'native', totalMs:14}, {requestId:123}, {method:'GET'}
+        ]});
+      }
       return Response.json({success:true,animes:[{animeId:42,animeTitle:'Show from tencent',source:'tencent'}]});
     }`);
     fs.writeFileSync(path.join(core, 'apis', 'dandan-api.js'), api);
     fs.mkdirSync(path.join(core, 'utils'));
+    fs.writeFileSync(path.join(core, 'utils', 'pipeline-trace.js'), `export function getTraceRecords() {
+      return [{id:'fast',totalMs:0}, {id:'restored',totalMs:89,steps:['private']},
+        {id:'native',totalMs:12}, {id:'123',totalMs:28}, {id:'unlisted',totalMs:99}];
+    }`);
     fs.mkdirSync(path.join(core, 'sources'));
     fs.writeFileSync(path.join(core, 'sources', 'bilibili.js'), 'export default class Bilibili {}');
     fs.writeFileSync(path.join(core, 'utils', 'http-util.js'), `export async function httpGet() {
@@ -191,6 +201,15 @@ for (const worker of [false, true]) test(`fresh searches use the core trace entr
       if (ready) break; await pause(100);
     }
     assert.ok(ready, output);
+    const listPath = '/api/reqrecords?app_trace_duration=1';
+    const list = await (await fetch(base + '/user' + listPath)).json();
+    assert.deepEqual(list, {todayReqNum:1000, records:[
+      {requestId:'restored',params:'***',totalMs:89}, {requestId:'fast',totalMs:0}, {requestId:'expired'},
+      {requestId:'native',totalMs:14}, {requestId:123,totalMs:28}, {method:'GET'}
+    ]});
+    assert.equal((await fetch(base + '/invalid' + listPath)).status, 401);
+    const plainList = await (await fetch(base + '/user/api/reqrecords')).json();
+    assert.equal(plainList.records[0].totalMs, undefined);
     const suffix = '/api/v2/search/anime?keyword=Show&season=2&episode=13&app_refresh=1';
     const response = await fetch(base+'/user'+suffix);
     const body = await response.json();

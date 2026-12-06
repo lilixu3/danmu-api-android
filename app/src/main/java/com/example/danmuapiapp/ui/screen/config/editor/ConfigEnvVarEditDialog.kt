@@ -94,6 +94,11 @@ internal fun EnvVarEditDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
                         ) {
+                            if (normalizedKey == KEY_EPISODE_TITLE_FILTER) {
+                                TextButton(onClick = { value = "" }, enabled = value.isNotEmpty()) {
+                                    Text("恢复核心默认")
+                                }
+                            }
                             RecentDataToggle(
                                 rememberKey = def.key,
                                 currentKey = def.key,

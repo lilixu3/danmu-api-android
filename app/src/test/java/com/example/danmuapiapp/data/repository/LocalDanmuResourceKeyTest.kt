@@ -2,6 +2,8 @@ package com.example.danmuapiapp.data.repository
 
 import com.example.danmuapiapp.domain.model.LocalDanmuResourceKey
 import com.example.danmuapiapp.domain.model.LocalDanmuType
+import com.example.danmuapiapp.domain.model.LocalDanmuResource
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -67,13 +69,15 @@ class LocalDanmuResourceKeyTest {
             LocalDanmuResourceKey.normalizeKey("A/B:C*D?")
         )
         assertEquals(
-            "mr",
+            "mr. robot",
             LocalDanmuResourceKey.normalizeKey("Mr. Robot")
         )
         assertEquals(
-            "show name",
+            "show name.xml",
             LocalDanmuResourceKey.normalizeKey("Show Name.xml")
         )
+        val prefix = "长".repeat(180)
+        assertEquals(prefix + "甲", LocalDanmuResourceKey.normalizeKey(prefix + "甲"))
     }
 
     @Test
@@ -122,4 +126,23 @@ class LocalDanmuResourceKeyTest {
             )
         )
     }
+
+    @Test
+    fun `group selection uses real resource ids even when an older core merges dotted titles`() {
+        val a = LocalDanmuResource("legacy|1", title = "Show.A",
+            year = 2024, type = "tv", season = 1, episode = 1)
+        val b = a.copy(resourceKey = "v2-opaque", title = "Show.B")
+        val rows = listOf(a, b)
+        val valid = JSONArray("""[
+            {"groupKey":"legacy|all","episodes":[{"resourceKey":"legacy|1"}]},
+            {"groupKey":"v2-group","episodes":[{"resourceKey":"v2-opaque"}]}]""")
+        assertEquals(listOf("legacy|all", "v2-group"), localDanmuGroups(rows, valid).map { it.groupKey })
+        val merged = JSONArray("""[{"groupKey":"old","episodes":[
+            {"resourceKey":"legacy|1"},{"resourceKey":"v2-opaque"}]}]""")
+        for (groups in listOf(merged, JSONArray(), null)) {
+            assertEquals(listOf(listOf("legacy|1"), listOf("v2-opaque")),
+                localDanmuGroups(rows, groups).map { group -> group.episodes.map { it.resourceKey } })
+        }
+    }
+
 }

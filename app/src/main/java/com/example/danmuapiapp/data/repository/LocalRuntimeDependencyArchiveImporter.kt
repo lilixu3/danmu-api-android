@@ -46,12 +46,7 @@ internal object LocalRuntimeDependencyArchiveImporter {
             throw IOException("依赖压缩包超过 ${RuntimeDependencyPackProtocol.MAX_ARCHIVE_BYTES / 1024 / 1024} MB 上限")
         }
 
-        val parent = coreDir.parentFile ?: throw IOException("核心目录父路径无效")
-        val unpackDir = File.createTempFile("local-runtime-import-", "", parent).apply {
-            delete()
-            if (!mkdirs()) throw IOException("无法创建依赖导入临时目录")
-        }
-        try {
+        return withDependencyStagingDirectory(coreDir) { unpackDir ->
             extractNodeModules(archive, unpackDir)
             val sourceNodeModules = File(unpackDir, "node_modules")
             val packageDirs = findPackageDirs(sourceNodeModules)
@@ -61,24 +56,6 @@ internal object LocalRuntimeDependencyArchiveImporter {
             verifyPackageSafety(packageDirs)
             verifyDependencyClosure(packageDirs, sourceNodeModules, runtimeNodeModulesDir)
 
-            val targetNodeModules = File(coreDir, "node_modules")
-            if (targetNodeModules.exists() && !targetNodeModules.deleteRecursively()) {
-                throw IOException("无法替换候选核心的本地 node_modules")
-            }
-            if (!sourceNodeModules.copyRecursively(targetNodeModules, overwrite = true)) {
-                runCatching { targetNodeModules.deleteRecursively() }
-                throw IOException("无法导入候选核心依赖")
-            }
-
-            val missing = NodeProjectManager.collectMissingRuntimeDepsForCore(
-                coreDir = coreDir,
-                runtimeNodeModulesDir = runtimeNodeModulesDir
-            )
-            if (missing.isNotEmpty()) {
-                runCatching { targetNodeModules.deleteRecursively() }
-                throw IOException("导入后仍缺少依赖：${missing.joinToString(", ")}")
-            }
-
             val audit = LocalImportAudit(
                 archiveSha256 = RuntimeDependencyPackProtocol.sha256(archive),
                 dependencyFingerprint = RuntimeDependencyPackProtocol.dependencyFingerprint(
@@ -86,10 +63,12 @@ internal object LocalRuntimeDependencyArchiveImporter {
                 ),
                 importedAt = System.currentTimeMillis()
             )
-            File(coreDir, LOCAL_IMPORT_AUDIT_FILE).writeText(json.encodeToString(audit))
-            return InstallResult(packageDirs.size)
-        } finally {
-            runCatching { unpackDir.deleteRecursively() }
+            File(unpackDir, LOCAL_IMPORT_AUDIT_FILE).writeText(json.encodeToString(audit))
+            replaceInstalledCoreDependencies(unpackDir, coreDir) {
+                val missing = NodeProjectManager.collectMissingRuntimeDepsForCore(coreDir, runtimeNodeModulesDir)
+                if (missing.isNotEmpty()) throw IOException("导入后仍缺少依赖：${missing.joinToString(", ")}")
+            }
+            InstallResult(packageDirs.size)
         }
     }
 
