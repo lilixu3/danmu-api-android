@@ -192,5 +192,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name="com.example.danmuapiapp.data.overlay.OverlayDanmuProvider"
+            android:authorities="${applicationId}.overlay-api"
+            android:exported="true" />
+
     </application>
 </manifest>

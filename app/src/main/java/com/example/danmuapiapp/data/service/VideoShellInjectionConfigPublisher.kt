@@ -3,6 +3,11 @@ package com.example.danmuapiapp.data.service
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import com.example.danmuapiapp.data.overlay.OverlayPreferences
+import com.example.danmuapiapp.data.overlay.OverlayDisplaySetting
+import com.example.danmuapiapp.data.overlay.OverlayConfig
+import com.example.danmuapiapp.data.overlay.FILMLY
+import com.example.danmuapiapp.domain.model.RunMode
 import com.example.danmuapiapp.data.util.RuntimeApiAccessResolver
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
@@ -18,10 +23,14 @@ internal object VideoShellInjectionRemoteConfig {
     const val KEY_AUTO_PUSH_ENABLED = "auto_push_enabled"
     const val KEY_CORE_PORT = "core_port"
     const val KEY_CORE_TOKEN = "core_token"
+    const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+    const val KEY_ROOT_MODE = "root_mode"
+    const val KEY_FILMLY_CLOCK_ENABLED = "overlay_filmly_clock_enabled"
     const val RUNTIME_PREF_GROUP = "runtime"
     const val MIN_SUPPORTED_API_VERSION = 101
     const val API_102_VERSION = 102
     val TARGET_PACKAGES = setOf("com.fongmi.android.tv", "com.github.tvbox.osc")
+    val NATIVE_HOST_PACKAGES = OverlayConfig.nativeHosts
 }
 
 /**
@@ -89,9 +98,7 @@ internal object VideoShellXposedServiceRegistry {
         } else if (apiVersion > 0) {
             score += apiVersion
         }
-        val scopeReady = runCatching {
-            service.scope.any { it in VideoShellInjectionRemoteConfig.TARGET_PACKAGES }
-        }.getOrDefault(false)
+        val scopeReady = runCatching { service.scope.isNotEmpty() }.getOrDefault(false)
         if (scopeReady) score += 200
         if (VideoShellInjectionConfigPublisher.canPublish(service, apiVersion, scopeReady)) score += 50
         return score
@@ -117,6 +124,33 @@ internal object VideoShellInjectionConfigPublisher {
         scope.launch { publishNow(appContext) }
     }
 
+    fun publishOverlayAsync(context: Context) {
+        val app = context.applicationContext
+        scope.launch { publishOverlay(app) }
+    }
+
+    // Scope membership selects target apps. Remote preferences only carry the feature state.
+    @Synchronized
+    private fun publishOverlay(context: Context) {
+        val service = VideoShellXposedServiceRegistry.currentService() ?: return
+        runCatching {
+            val remote = service.getRemotePreferences(VideoShellInjectionRemoteConfig.PREF_GROUP)
+            val prefs = OverlayPreferences.prefs(context)
+            val enabled = RuntimeModePrefs.get(context) == RunMode.Root &&
+                prefs.getBoolean(OverlayPreferences.LSPOSED_ENABLED_KEY, false)
+            val scope = runCatching { service.scope.toSet() }.getOrDefault(emptySet())
+            val edit = remote.edit()
+                .putBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, enabled)
+                .putBoolean(VideoShellInjectionRemoteConfig.KEY_FILMLY_CLOCK_ENABLED,
+                    enabled && FILMLY in scope && RuntimeModePrefs.get(context) == RunMode.Root)
+                .putBoolean(VideoShellInjectionRemoteConfig.KEY_ROOT_MODE, RuntimeModePrefs.get(context) == RunMode.Root)
+            OverlayDisplaySetting.entries.forEach { setting ->
+                edit.putInt(setting.key, prefs.getInt(setting.key, setting.default))
+            }
+            check(edit.commit())
+        }.onFailure { android.util.Log.w("PlayerOverlay", "无法同步影视壳悬浮弹幕名单", it) }
+    }
+
     fun publishToPreferences(context: Context, remotePrefs: SharedPreferences): Boolean {
         val access = RuntimeApiAccessResolver.resolve(
             context = context,
@@ -129,15 +163,15 @@ internal object VideoShellInjectionConfigPublisher {
         return remotePrefs.edit()
             .putInt(VideoShellInjectionRemoteConfig.KEY_CORE_PORT, access.port)
             .putString(VideoShellInjectionRemoteConfig.KEY_CORE_TOKEN, access.runtimeToken)
+            .putBoolean(VideoShellInjectionRemoteConfig.KEY_ROOT_MODE,
+                RuntimeModePrefs.get(context) == RunMode.Root)
             .commit()
     }
 
     internal fun canPublish(
         service: XposedService,
         apiVersion: Int = runCatching { service.apiVersion }.getOrDefault(-1),
-        scopeReady: Boolean = runCatching {
-            service.scope.any { it in VideoShellInjectionRemoteConfig.TARGET_PACKAGES }
-        }.getOrDefault(false)
+        scopeReady: Boolean = runCatching { service.scope.isNotEmpty() }.getOrDefault(false)
     ): Boolean {
         if (apiVersion < VideoShellInjectionRemoteConfig.MIN_SUPPORTED_API_VERSION || !scopeReady) {
             return false
@@ -153,6 +187,8 @@ internal object VideoShellInjectionConfigPublisher {
         val remotePrefs = runCatching {
             service.getRemotePreferences(VideoShellInjectionRemoteConfig.PREF_GROUP)
         }.getOrNull() ?: return false
-        return runCatching { publishToPreferences(context, remotePrefs) }.getOrDefault(false)
+        val published = runCatching { publishToPreferences(context, remotePrefs) }.getOrDefault(false)
+        if (published) publishOverlay(context)
+        return published
     }
 }

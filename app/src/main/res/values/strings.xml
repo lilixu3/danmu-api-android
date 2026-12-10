@@ -12,4 +12,5 @@
     <string name="notification_action_restart">重启服务</string>
     <string name="notification_action_copy_address">复制地址</string>
     <string name="qs_tile_label">弹幕API</string>
+    <string name="player_overlay_service">播放器悬浮弹幕</string>
 </resources>

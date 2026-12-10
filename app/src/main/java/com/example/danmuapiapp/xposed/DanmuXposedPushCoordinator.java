@@ -152,6 +152,7 @@ final class DanmuXposedPushCoordinator {
         PushGuard guard = null;
         try {
             InjectionSettings settings = host.readInjectionSettings(context, shellPort);
+            if (!settings.injectionEnabled) return new BridgeRow("disabled", "宿主弹幕推送已关闭", "");
             String sourceDanmakuUrl = applyDanmakuParams(candidate.url, settings);
             int effectivePort = shellPort > 0 && shellPort <= 65535 ? shellPort : settings.shellPort;
             effectivePort = DanmuXposedHostShell.resolve(context, effectivePort).port;
@@ -170,6 +171,10 @@ final class DanmuXposedPushCoordinator {
             }
             String pushDanmakuUrl = prepared.url;
 
+            if (!host.readInjectionSettings(context, shellPort).injectionEnabled) {
+                finishPushGuard(guard, false);
+                return new BridgeRow("disabled", "宿主弹幕推送已关闭", "");
+            }
             String pushUrl = buildShellPushUrl(effectivePort, pushDanmakuUrl);
             String pushResponse = httpGet(pushUrl, 1200, 5000);
             if (!isSuccessfulShellPushResponse(pushResponse)) {

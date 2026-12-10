@@ -7,6 +7,7 @@ import android.os.UserManager
 import com.example.danmuapiapp.data.service.AppDiagnosticLogger
 import com.example.danmuapiapp.data.service.SystemHeartbeatScheduler
 import com.example.danmuapiapp.data.service.VideoShellInjectionConfigPublisher
+import com.example.danmuapiapp.data.service.VideoShellXposedServiceRegistry
 import com.example.danmuapiapp.data.util.AppAppearancePrefs
 import com.example.danmuapiapp.data.util.DeviceCompatMode
 import dagger.hilt.android.HiltAndroidApp
@@ -32,6 +33,9 @@ class DanmuApiApplication : Application() {
         // The injected process cannot read this app's runtime preferences directly.
         // Publish port/token as soon as libxposed binds, independent of the settings UI.
         VideoShellInjectionConfigPublisher.start(this)
+        if (currentProcess == packageName) {
+            VideoShellXposedServiceRegistry.addListener { VideoShellInjectionConfigPublisher.publishOverlayAsync(this) }
+        }
 
         runCatching {
             val prefs = getSharedPreferences(AppAppearancePrefs.PREFS_UI_LEGACY, MODE_PRIVATE)

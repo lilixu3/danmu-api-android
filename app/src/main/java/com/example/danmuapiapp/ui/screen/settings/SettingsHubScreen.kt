@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -234,19 +235,21 @@ fun SettingsHubScreen(
                         )
                     }
                 )
-                SettingsDivider()
-                SettingsItem(
-                    title = "影视壳注入",
-                    subtitle = "利用 LSPosed 注入 FongMi/ok影视播放页，实现自动推送弹幕和搜索按钮",
-                    icon = Icons.Rounded.Search,
-                    onClick = onOpenVideoShellInjection,
-                    trailing = {
-                        SettingsStatusBadge(
-                            text = "LSPosed",
-                            accent = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                )
+                if (state.runMode == RunMode.Root) {
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "LSPosed 附加功能",
+                        subtitle = "影视壳注入与播放器悬浮弹幕",
+                        icon = Icons.Rounded.Subtitles,
+                        onClick = onOpenVideoShellInjection,
+                        trailing = {
+                            SettingsStatusBadge(
+                                text = "LSPosed",
+                                accent = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    )
+                }
             }
 
             SettingsGroup(title = "网络与数据") {

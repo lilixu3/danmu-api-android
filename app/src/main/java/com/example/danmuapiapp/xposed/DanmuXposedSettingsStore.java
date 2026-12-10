@@ -14,6 +14,7 @@ final class DanmuXposedSettingsStore {
     private static final String KEY_AUTO_PUSH_ENABLED = "auto_push_enabled";
     private static final String KEY_CORE_PORT = "core_port";
     private static final String KEY_CORE_TOKEN = "core_token";
+    private static final String KEY_ROOT_MODE = "root_mode";
     private static final String KEY_OFFSET_SEC = "offset_sec";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_SHELL_PORT = "shell_port";
@@ -48,8 +49,9 @@ final class DanmuXposedSettingsStore {
             String coreToken = "";
             SharedPreferences remotePrefs = remotePreferences(remoteProvider);
             if (remotePrefs != null) {
-                injectionEnabled = remotePrefs.getBoolean(KEY_INJECTION_ENABLED, injectionEnabled);
-                autoPush = remotePrefs.getBoolean(KEY_AUTO_PUSH_ENABLED, autoPush);
+                boolean rootMode = remotePrefs.getBoolean(KEY_ROOT_MODE, false);
+                injectionEnabled = rootMode && remotePrefs.getBoolean(KEY_INJECTION_ENABLED, injectionEnabled);
+                autoPush = rootMode && remotePrefs.getBoolean(KEY_AUTO_PUSH_ENABLED, autoPush);
                 offset = safeParseDouble(remotePrefs.getString(KEY_OFFSET_SEC, formatOffsetSeconds(offset)), offset);
                 fontSize = safeParseInt(remotePrefs.getString(KEY_FONT_SIZE, fontSize > 0 ? String.valueOf(fontSize) : ""));
                 storedPort = remotePrefs.getInt(KEY_SHELL_PORT, storedPort);
