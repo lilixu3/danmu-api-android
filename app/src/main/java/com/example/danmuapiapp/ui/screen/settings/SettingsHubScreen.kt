@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -66,6 +67,7 @@ fun SettingsHubScreen(
     onOpenDanmuDownload: () -> Unit,
     onOpenDownloadUpdate: () -> Unit,
     onOpenVideoShellInjection: () -> Unit,
+    onOpenPlayerOverlay: () -> Unit,
     onOpenNetwork: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onOpenGithubToken: () -> Unit,
@@ -235,21 +237,20 @@ fun SettingsHubScreen(
                         )
                     }
                 )
-                if (state.runMode == RunMode.Root) {
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "LSPosed 附加功能",
-                        subtitle = "影视壳注入与播放器悬浮弹幕",
-                        icon = Icons.Rounded.Subtitles,
-                        onClick = onOpenVideoShellInjection,
-                        trailing = {
-                            SettingsStatusBadge(
-                                text = "LSPosed",
-                                accent = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    )
-                }
+                SettingsDivider()
+                SettingsItem(
+                    title = "影视壳注入",
+                    subtitle = "FongMi / TVBox 播放页按钮与自动推送",
+                    icon = Icons.Rounded.Movie,
+                    onClick = onOpenVideoShellInjection
+                )
+                SettingsDivider()
+                SettingsItem(
+                    title = "悬浮窗弹幕",
+                    subtitle = "普通、Root 或 LSPosed · 播放器与弹幕样式",
+                    icon = Icons.Rounded.Subtitles,
+                    onClick = onOpenPlayerOverlay
+                )
             }
 
             SettingsGroup(title = "网络与数据") {

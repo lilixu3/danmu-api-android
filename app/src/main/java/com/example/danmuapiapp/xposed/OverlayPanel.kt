@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.xposed
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,11 +29,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.danmuapiapp.data.overlay.OverlayChoice
 import com.example.danmuapiapp.data.overlay.OverlayComments
 import com.example.danmuapiapp.data.overlay.OverlayDisplaySetting
+import com.example.danmuapiapp.data.overlay.VideoClock
 import com.example.danmuapiapp.data.repository.runCatchingCancellable
 import com.example.danmuapiapp.domain.model.cleanDownloadAnimeTitle
 import com.example.danmuapiapp.ui.component.OverlayDisplayControls
@@ -45,6 +48,7 @@ import com.example.danmuapiapp.ui.screen.download.parsePushEpisodeCandidates
 import com.example.danmuapiapp.ui.screen.download.stripSourceTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,6 +80,7 @@ internal fun OverlayPanel(
     changeDisplay: (String, OverlayDisplaySetting, Int) -> Unit,
     resetDisplay: (String) -> Unit,
     changeOffset: (Int) -> Unit,
+    changeClock: (VideoClock) -> Unit,
     match: (OverlayPanelState, OverlayChoice?) -> Boolean,
     onBackChanged: (() -> Unit) -> Unit
 ) {
@@ -86,6 +91,7 @@ internal fun OverlayPanel(
                 changeDisplay = { setting, direction -> changeDisplay(state.pkg, setting, direction) },
                 resetDisplay = { resetDisplay(state.pkg) },
                 changeOffset = changeOffset,
+                changeClock = changeClock,
                 match = match,
                 onBackChanged = onBackChanged
             )
@@ -102,6 +108,7 @@ private fun PanelContent(
     changeDisplay: (OverlayDisplaySetting, Int) -> Unit,
     resetDisplay: () -> Unit,
     changeOffset: (Int) -> Unit,
+    changeClock: (VideoClock) -> Unit,
     match: (OverlayPanelState, OverlayChoice?) -> Boolean,
     onBackChanged: (() -> Unit) -> Unit
 ) {
@@ -175,7 +182,7 @@ private fun PanelContent(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.heightIn(max = minOf(maxHeightDp, if (home) 300 else maxHeightDp).dp)) {
+        Column(Modifier.heightIn(max = maxHeightDp.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = if (home) 16.dp else 4.dp, end = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -190,7 +197,8 @@ private fun PanelContent(
                 IconButton(onClick = close) { Icon(Icons.Rounded.Close, "关闭面板") }
             }
             if (home) {
-                PanelHome(state, onSearch = { page = PanelPage.Search }, onSettings = { page = PanelPage.Display })
+                PanelHome(state, changeClock, onSearch = { page = PanelPage.Search },
+                    onSettings = { page = PanelPage.Display }, restore = { if (match(state, null)) close() })
             } else {
                 HorizontalDivider(color = colors.outlineVariant)
                 when (page) {
@@ -264,17 +272,15 @@ private fun PanelContent(
                     PanelPage.Home -> Unit
                 }
             }
-            if (home && state.choice != null) {
-                TextButton(onClick = { if (match(state, null)) close() }, modifier = Modifier.align(Alignment.End).padding(end = 10.dp)) {
-                    Text("恢复自动匹配")
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun PanelHome(state: OverlayPanelState, onSearch: () -> Unit, onSettings: () -> Unit) {
+private fun PanelHome(
+    state: OverlayPanelState, changeClock: (VideoClock) -> Unit,
+    onSearch: () -> Unit, onSettings: () -> Unit, restore: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
@@ -296,11 +302,81 @@ private fun PanelHome(state: OverlayPanelState, onSearch: () -> Unit, onSettings
                 }
             }
         }
+        state.manualClock?.let { ManualProgress(it, changeClock) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelShortcut(Modifier.weight(1f), Icons.Rounded.Search, "搜索剧集", onSearch)
             PanelShortcut(Modifier.weight(1f), Icons.Rounded.Tune, "调节显示", onSettings)
         }
+        if (state.choice != null) {
+            TextButton(onClick = restore, modifier = Modifier.align(Alignment.End)) { Text("恢复自动匹配") }
+        }
     }
+}
+
+@Composable
+private fun ManualProgress(clock: VideoClock, changeClock: (VideoClock) -> Unit) {
+    var time by remember(clock) { mutableLongStateOf(clock.at(SystemClock.elapsedRealtime()) / 1000) }
+    var editing by remember { mutableStateOf(false) }
+    var minutes by remember { mutableStateOf("") }
+    var seconds by remember { mutableStateOf("") }
+    LaunchedEffect(clock, editing) {
+        while (!editing && clock.speed > 0f) {
+            time = clock.at(SystemClock.elapsedRealtime()) / 1000
+            delay(250)
+        }
+    }
+    fun shift(delta: Long) {
+        val now = SystemClock.elapsedRealtime()
+        changeClock(VideoClock((clock.at(now) + delta).coerceAtLeast(0), now, clock.speed))
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (editing) {
+            val position = manualPositionMs(minutes, seconds)
+            fun applyTime() {
+                if (position == null) return
+                changeClock(VideoClock(position, SystemClock.elapsedRealtime(), clock.speed))
+                editing = false
+            }
+            OutlinedTextField(minutes, { if (it.length <= 4 && it.all(Char::isDigit)) minutes = it },
+                Modifier.weight(1f), singleLine = true, label = { Text("分") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next))
+            Spacer(Modifier.width(6.dp))
+            OutlinedTextField(seconds, { if (it.length <= 2 && it.all(Char::isDigit)) seconds = it },
+                Modifier.weight(1f), singleLine = true, label = { Text("秒") }, isError = (seconds.toIntOrNull() ?: 0) > 59,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { applyTime() }))
+            IconButton(onClick = { editing = false }) { Icon(Icons.Rounded.Close, "取消校准") }
+            IconButton(onClick = ::applyTime, enabled = position != null) { Icon(Icons.Rounded.Check, "应用进度") }
+        } else {
+            TextButton(onClick = {
+                minutes = (time / 60).toString()
+                seconds = (time % 60).toString().padStart(2, '0')
+                editing = true
+            }, modifier = Modifier.weight(1f)) {
+                Column {
+                    Text("手动计时", style = MaterialTheme.typography.labelSmall)
+                    Text("${time / 60}:${(time % 60).toString().padStart(2, '0')}")
+                }
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.Edit, "校准弹幕进度", Modifier.size(16.dp))
+            }
+            IconButton(onClick = { shift(-10_000) }) { Icon(Icons.Rounded.Replay10, "弹幕后退 10 秒") }
+            val playing = clock.speed > 0f
+            FilledIconButton(onClick = {
+                val now = SystemClock.elapsedRealtime()
+                changeClock(VideoClock(clock.at(now), now, if (playing) 0f else 1f))
+            }) {
+                if (playing) Icon(Icons.Rounded.Pause, "暂停弹幕") else Icon(Icons.Rounded.PlayArrow, "继续弹幕")
+            }
+            IconButton(onClick = { shift(10_000) }) { Icon(Icons.Rounded.Forward10, "弹幕前进 10 秒") }
+        }
+    }
+}
+
+internal fun manualPositionMs(minutes: String, seconds: String): Long? {
+    val m = minutes.toLongOrNull()?.takeIf { it in 0..9999 } ?: return null
+    val s = seconds.toLongOrNull()?.takeIf { it in 0..59 } ?: return null
+    return (m * 60 + s) * 1000
 }
 
 @Composable

@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
@@ -33,10 +34,10 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.example.danmuapiapp.BuildConfig
 import com.example.danmuapiapp.data.overlay.EpisodeQuery
 import com.example.danmuapiapp.data.overlay.FILMLY
 import com.example.danmuapiapp.data.overlay.FILMLY_PLAYER_ACTIVITY
+import com.example.danmuapiapp.data.overlay.ManualDanmuTimeline
 import com.example.danmuapiapp.data.overlay.OverlayChoice
 import com.example.danmuapiapp.data.overlay.OverlayComment
 import com.example.danmuapiapp.data.overlay.OverlayComments
@@ -45,6 +46,8 @@ import com.example.danmuapiapp.data.overlay.OverlayPreferences
 import com.example.danmuapiapp.data.overlay.OverlayStyle
 import com.example.danmuapiapp.data.overlay.PlayerDanmuView
 import com.example.danmuapiapp.data.overlay.VideoClock
+import com.example.danmuapiapp.data.overlay.adoptsTitle
+import com.example.danmuapiapp.data.repository.runCatchingCancellable
 import com.example.danmuapiapp.data.service.VideoShellInjectionRemoteConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,16 +63,21 @@ import kotlin.math.roundToInt
 internal object PlayerOverlayRuntime {
     private val main = Handler(Looper.getMainLooper())
     private val instances = WeakHashMap<Activity, PlayerOverlayInstance>()
+    private var currentTargetActivity = java.lang.ref.WeakReference<Activity>(null)
     private var filmlyActivity = java.lang.ref.WeakReference<Activity>(null)
     @Volatile private var mediaTitle = ""
     @Volatile private var mediaPosition = 0L
     @Volatile private var mediaUpdatedAt = 0L
     @Volatile private var mediaSpeed = 1f
     @Volatile private var mediaAvailable = false
+    @Volatile private var mediaPaused = false
     @Volatile private var filmlyHooksActive = false
     @Volatile private var filmlyPlayerVisible = false
     @Volatile private var filmlyClockSessionId = 0
     @Volatile private var filmlyClockUpdatedAt = 0L
+    @Volatile private var targetStopped = false
+    @Volatile private var playerAdapterUpdatedAt = 0L
+    @Volatile private var activePlayerAdapterId = 0
     private val sessionTitles = java.util.concurrent.ConcurrentHashMap<Int, String>()
     private val sessionPlaybacks = java.util.concurrent.ConcurrentHashMap<Int, SessionPlayback>()
     @Volatile private var activeSessionId = 0
@@ -78,24 +86,27 @@ internal object PlayerOverlayRuntime {
         val position: Long,
         val updatedAt: Long,
         val speed: Float,
-        val available: Boolean
+        val available: Boolean,
+        val paused: Boolean
     )
 
     @JvmStatic
     fun onMediaMetadata(session: MediaSession?, title: String?) {
+        if (targetStopped) return
         val normalized = title?.trim().orEmpty()
         val id = session?.let(System::identityHashCode) ?: 0
         if (normalized.isBlank()) {
             sessionTitles.remove(id)
-            sessionPlaybacks.remove(id)
             if (id != 0 && activeSessionId == id) {
-                clearPlaybackState()
+                mediaTitle = ""
                 main.post { instances.values.toList().forEach(PlayerOverlayInstance::refresh) }
             }
             return
         }
         sessionTitles[id] = normalized
         if (filmlyHooksActive && !filmlyPlayerVisible) return
+        if (playerAdapterUpdatedAt != 0L &&
+            SystemClock.elapsedRealtime() - playerAdapterUpdatedAt in 0..1_500) return
         if (id == 0 || activeSessionId == 0 || activeSessionId == id) {
             mediaTitle = normalized
             activeSessionId = id
@@ -103,29 +114,72 @@ internal object PlayerOverlayRuntime {
         main.post { instances.values.toList().forEach(PlayerOverlayInstance::refresh) }
         val playback = sessionPlaybacks[id]
         if (session != null && playback != null) {
-            updatePlaybackState(session, playback.position, playback.updatedAt, playback.speed, playback.available, fromFilmlyClock = false)
+            updatePlaybackState(session, playback.position, playback.updatedAt, playback.speed, playback.available,
+                fromFilmlyClock = false, paused = playback.paused)
         }
     }
 
     @JvmStatic
-    fun onPlaybackState(session: MediaSession?, position: Long, updatedAt: Long, speed: Float, available: Boolean) {
+    fun onPlaybackState(session: MediaSession?, position: Long, updatedAt: Long, speed: Float, available: Boolean, paused: Boolean) {
+        if (targetStopped) return
         val id = session?.let(System::identityHashCode) ?: 0
-        if (id != 0) sessionPlaybacks[id] = SessionPlayback(position, updatedAt, speed, available)
-        updatePlaybackState(session, position, updatedAt, speed, available, fromFilmlyClock = false)
+        if (id != 0) sessionPlaybacks[id] = SessionPlayback(position, updatedAt, speed, available, paused)
+        updatePlaybackState(session, position, updatedAt, speed, available, fromFilmlyClock = false, paused = paused)
+    }
+
+    @JvmStatic
+    fun onPlayerSample(
+        player: Any,
+        title: String?,
+        position: Long,
+        updatedAt: Long,
+        speed: Float,
+        available: Boolean,
+        hasMedia: Boolean,
+        paused: Boolean
+    ) {
+        if (targetStopped || (filmlyHooksActive && !filmlyPlayerVisible)) return
+        val normalizedTitle = title?.trim().orEmpty()
+        if (!hasMedia) {
+            val playerId = System.identityHashCode(player)
+            if (activePlayerAdapterId != playerId) return
+            activePlayerAdapterId = 0
+            clearPlaybackState()
+            main.post { instances.values.toList().forEach(PlayerOverlayInstance::refresh) }
+            return
+        }
+        val playerId = System.identityHashCode(player)
+        if (available || normalizedTitle.isNotBlank() || activePlayerAdapterId == 0) {
+            activePlayerAdapterId = playerId
+        } else if (activePlayerAdapterId != playerId) {
+            return
+        }
+        if (normalizedTitle.isNotBlank()) mediaTitle = normalizedTitle
+        mediaPosition = position
+        mediaUpdatedAt = updatedAt.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+        mediaSpeed = speed.takeIf { it.isFinite() }?.coerceIn(0f, 8f) ?: 0f
+        mediaAvailable = available
+        mediaPaused = paused
+        activeSessionId = 0
+        playerAdapterUpdatedAt = SystemClock.elapsedRealtime()
+        main.post { instances.values.toList().forEach(PlayerOverlayInstance::refresh) }
     }
 
     private fun updatePlaybackState(
         session: MediaSession?, position: Long, updatedAt: Long, speed: Float, available: Boolean,
-        fromFilmlyClock: Boolean
+        fromFilmlyClock: Boolean, paused: Boolean = false
     ) {
+        if (targetStopped) return
         if (filmlyHooksActive && !filmlyPlayerVisible) return
         val id = session?.let(System::identityHashCode) ?: 0
         val title = sessionTitles[id].orEmpty()
         val now = SystemClock.elapsedRealtime()
+        if (!fromFilmlyClock && playerAdapterUpdatedAt != 0L &&
+            now - playerAdapterUpdatedAt in 0..1_500) return
         if (id != 0) {
-            if (available && title.isBlank()) return
-            if (available && activeSessionId != 0 && activeSessionId != id) return
-            if (!available && activeSessionId != id) return
+            if (available && activeSessionId != 0 && activeSessionId != id &&
+                (title.isBlank() || mediaTitle.isNotBlank())) return
+            if (!available && activeSessionId != id && !(paused && activeSessionId == 0)) return
             if (!fromFilmlyClock && available && filmlyClockSessionId == id &&
                 now - filmlyClockUpdatedAt in 0..1_500) return
             if (fromFilmlyClock) {
@@ -137,11 +191,12 @@ internal object PlayerOverlayRuntime {
             }
             activeSessionId = if (available) id else 0
         }
-        if (title.isNotBlank()) mediaTitle = title
-        mediaPosition = position.coerceAtLeast(0L)
+        if (available || title.isNotBlank()) mediaTitle = title
+        mediaPosition = position
         mediaUpdatedAt = updatedAt.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
         mediaSpeed = speed.takeIf { it.isFinite() }?.coerceIn(0f, 8f) ?: 0f
         mediaAvailable = available
+        mediaPaused = paused
         main.post { instances.values.toList().forEach(PlayerOverlayInstance::refresh) }
     }
 
@@ -152,7 +207,19 @@ internal object PlayerOverlayRuntime {
 
     @JvmStatic
     fun prepareActivity(activity: Activity, packageName: String) {
-        if (packageName != FILMLY) return
+        val previousActivity = currentTargetActivity.get()
+        currentTargetActivity = java.lang.ref.WeakReference(activity)
+        targetStopped = false
+        if (packageName != FILMLY) {
+            if (previousActivity != null && previousActivity !== activity) {
+                instances.values.toList().forEach {
+                    it.pause()
+                    it.clearMatch()
+                }
+                clearPlaybackState(clearSessionTitles = true)
+            }
+            return
+        }
         filmlyHooksActive = true
         val isPlayer = activity.javaClass.name == FILMLY_PLAYER_ACTIVITY
         filmlyPlayerVisible = isPlayer
@@ -173,9 +240,12 @@ internal object PlayerOverlayRuntime {
         mediaUpdatedAt = 0L
         mediaSpeed = 0f
         mediaAvailable = false
+        mediaPaused = false
         activeSessionId = 0
         filmlyClockSessionId = 0
         filmlyClockUpdatedAt = 0L
+        playerAdapterUpdatedAt = 0L
+        activePlayerAdapterId = 0
         if (clearSessionTitles) {
             sessionTitles.clear()
             sessionPlaybacks.clear()
@@ -183,11 +253,15 @@ internal object PlayerOverlayRuntime {
     }
 
     @JvmStatic
-    fun attach(activity: Activity, packageName: String, preferences: SharedPreferences?) {
-        if (packageName != FILMLY) return
+    fun attach(
+        activity: Activity,
+        packageName: String,
+        preferences: SharedPreferences?,
+        moduleApplicationInfo: ApplicationInfo?
+    ) {
         if (preferences == null) return
         main.post {
-            if (activity.javaClass.name != FILMLY_PLAYER_ACTIVITY) {
+            if (packageName == FILMLY && activity.javaClass.name != FILMLY_PLAYER_ACTIVITY) {
                 if (filmlyActivity.get() !== activity) {
                     instances.values.toList().forEach(PlayerOverlayInstance::pause)
                     clearPlaybackState()
@@ -196,7 +270,8 @@ internal object PlayerOverlayRuntime {
                 instances.remove(activity)?.dispose()
                 return@post
             }
-            if (!preferences.getBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, false)) {
+            if (!isLsposedOverlayMode(preferences) ||
+                !preferences.getBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, false)) {
                 instances.remove(activity)?.dispose()
                 return@post
             }
@@ -206,7 +281,7 @@ internal object PlayerOverlayRuntime {
             if (existing != null) {
                 existing.resume()
             } else {
-                PlayerOverlayInstance(activity, packageName, preferences).also {
+                PlayerOverlayInstance(activity, packageName, preferences, moduleApplicationInfo).also {
                     instances[activity] = it
                     it.resume()
                 }
@@ -246,6 +321,10 @@ internal object PlayerOverlayRuntime {
         if (activity.packageName == FILMLY && filmlyActivity.get() === activity) {
             filmlyPlayerVisible = false
             clearPlaybackState()
+        } else if (currentTargetActivity.get() === activity) {
+            currentTargetActivity.clear()
+            targetStopped = true
+            clearPlaybackState(clearSessionTitles = true)
         }
     }
 
@@ -259,11 +338,16 @@ internal object PlayerOverlayRuntime {
                 filmlyPlayerVisible = false
                 clearPlaybackState(clearSessionTitles = true)
             }
+            if (currentTargetActivity.get() === activity) {
+                currentTargetActivity.clear()
+                targetStopped = true
+                clearPlaybackState(clearSessionTitles = true)
+            }
         }
     }
 
     internal fun playbackSnapshot(): PlayerPlaybackSnapshot = PlayerPlaybackSnapshot(
-        mediaTitle, mediaPosition, mediaUpdatedAt, mediaSpeed, mediaAvailable
+        mediaTitle, mediaPosition, mediaUpdatedAt, mediaSpeed, mediaAvailable, mediaPaused
     )
 }
 
@@ -272,15 +356,35 @@ internal data class PlayerPlaybackSnapshot(
     val position: Long,
     val updatedAt: Long,
     val speed: Float,
-    val available: Boolean
-)
+    val available: Boolean,
+    val paused: Boolean = false
+) {
+    val reportedSpeed get() = if (paused) 0f else speed.takeIf { available }
+    val clock get() = reportedSpeed?.takeIf { position >= 0 && (!paused || position > 0) }
+        ?.let { VideoClock(position, updatedAt, it) }
+}
+
+// Present the module's shared core settings under the names used by the local runtime reader.
+internal class OverlayRuntimePreferences(private val remote: SharedPreferences) : SharedPreferences by remote {
+    private fun remoteKey(key: String?) = when (key) {
+        "port" -> VideoShellInjectionRemoteConfig.KEY_CORE_PORT
+        "token" -> VideoShellInjectionRemoteConfig.KEY_CORE_TOKEN
+        else -> key
+    }
+
+    override fun contains(key: String?) = remote.contains(remoteKey(key))
+    override fun getInt(key: String?, defValue: Int) = remote.getInt(remoteKey(key), defValue)
+    override fun getString(key: String?, defValue: String?) = remote.getString(remoteKey(key), defValue)
+}
 
 private class RemotePreferencesContext(
     base: Context,
     private val remotePreferences: SharedPreferences
 ) : ContextWrapper(base) {
+    private val runtime = OverlayRuntimePreferences(remotePreferences)
+
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-        if (name == "runtime") remotePreferences else super.getSharedPreferences(name, mode)
+        if (name == VideoShellInjectionRemoteConfig.RUNTIME_PREF_GROUP) runtime else super.getSharedPreferences(name, mode)
 
     fun syncOverlayDisplayDefaults() {
         val localPreferences = super.getSharedPreferences("player_danmu_overlay", Context.MODE_PRIVATE)
@@ -301,7 +405,8 @@ private class OverlayPanelContext(base: Context, private val panelResources: Res
 private class PlayerOverlayInstance(
     private val activity: Activity,
     private val packageName: String,
-    private val remotePreferences: SharedPreferences
+    private val remotePreferences: SharedPreferences,
+    private val moduleApplicationInfo: ApplicationInfo?
 ) {
     private val context = RemotePreferencesContext(activity, remotePreferences)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -316,11 +421,11 @@ private class PlayerOverlayInstance(
     private var panelOwner: OverlayPanelOwner? = null
     private var panelRevision by mutableIntStateOf(0)
     private var comments: List<OverlayComment> = emptyList()
-    private var loadedTitle = ""
-    private var loadedChoiceId: Long? = null
+    private var matchQuery: EpisodeQuery? = null
     private var selectedChoice: OverlayChoice? = null
-    private var pendingManualChoice = false
-    private var loadingTitle = ""
+    private var manualTimeline: ManualDanmuTimeline? = null
+    private var untitledOffset = 0
+    private var matchStatus = ""
     private var active = false
     private var hiddenForVisit = false
     private var buttonExpanded = true
@@ -338,6 +443,12 @@ private class PlayerOverlayInstance(
     private var playbackWasAvailable = false
     private var tipJob: Job? = null
     private var matchJob: Job? = null
+    private val remotePreferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED ||
+            key == VideoShellInjectionRemoteConfig.KEY_OVERLAY_WORK_MODE) {
+            handler.post { refresh() }
+        }
+    }
     private var navigateBack: () -> Unit = { closePanel() }
     private val dock = Runnable { setButtonExpanded(false) }
     private val repositionButton = Runnable {
@@ -349,6 +460,7 @@ private class PlayerOverlayInstance(
     private fun dp(value: Int) = (activity.resources.displayMetrics.density * value).roundToInt()
 
     init {
+        remotePreferences.registerOnSharedPreferenceChangeListener(remotePreferencesListener)
         root.clipChildren = false
         root.clipToPadding = false
         root.isFocusable = false
@@ -438,10 +550,7 @@ private class PlayerOverlayInstance(
         hiddenForVisit = false
         playbackWasAvailable = false
         handler.removeCallbacks(dock)
-        matchJob?.cancel()
-        matchJob = null
-        loadingTitle = ""
-        loadedChoiceId = null
+        if (manualTimeline != null || matchJob?.isActive == true) clearMatch()
         tipJob?.cancel()
         tip.visibility = View.GONE
         closePanel()
@@ -454,8 +563,10 @@ private class PlayerOverlayInstance(
     fun clearMatch() {
         matchJob?.cancel()
         matchJob = null
-        loadingTitle = ""
-        loadedTitle = ""
+        matchQuery = null
+        matchStatus = ""
+        manualTimeline = null
+        untitledOffset = 0
         selectedChoice = null
         comments = emptyList()
         danmu.visibility = View.GONE
@@ -463,6 +574,7 @@ private class PlayerOverlayInstance(
 
     fun dispose() {
         active = false
+        remotePreferences.unregisterOnSharedPreferenceChangeListener(remotePreferencesListener)
         handler.removeCallbacks(dock)
         tipJob?.cancel()
         matchJob?.cancel()
@@ -474,7 +586,11 @@ private class PlayerOverlayInstance(
 
     fun refresh() {
         if (!active || activity.isFinishing || activity.isDestroyed) return
-        if (!remotePreferences.getBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, false)) {
+        if (!isLsposedOverlayMode(remotePreferences) ||
+            !remotePreferences.getBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, false)) {
+            clearMatch()
+            tipJob?.cancel()
+            tip.visibility = View.GONE
             closePanel()
             root.visibility = View.GONE
             button.visibility = View.GONE
@@ -483,12 +599,16 @@ private class PlayerOverlayInstance(
         }
         val playback = PlayerOverlayRuntime.playbackSnapshot()
         if (panel != null) panelRevision++
-        val hasVideo = playback.available
+        val query = playback.title.takeIf(String::isNotBlank)?.let { EpisodeQuery(packageName, it) }
+        if (manualTimeline != null && query != null && query != matchQuery) {
+            if (matchQuery?.adoptsTitle(query) == true) {
+                matchQuery = query
+                OverlayPreferences.saveChoice(context, query, selectedChoice)
+            } else clearMatch()
+        }
+        val hasVideo = playback.available || manualTimeline != null
         if (!hasVideo) {
-            matchJob?.cancel()
-            matchJob = null
-            loadingTitle = ""
-            loadedChoiceId = null
+            if (matchJob?.isActive == true) clearMatch()
             tipJob?.cancel()
             tip.visibility = View.GONE
             root.visibility = View.VISIBLE
@@ -501,29 +621,25 @@ private class PlayerOverlayInstance(
         val playbackStarted = !playbackWasAvailable
         playbackWasAvailable = true
         showButtonIfAllowed(hasVideo = true, playbackStarted = playbackStarted)
-        val query = EpisodeQuery(packageName, playback.title)
-        if (playback.title != loadedTitle && playback.title != loadingTitle) {
-            val storedChoice = OverlayPreferences.choice(context, query)
-            selectedChoice = storedChoice ?: selectedChoice.takeIf { pendingManualChoice }
-            if (query.title.isNotBlank() && pendingManualChoice && selectedChoice != null) {
-                OverlayPreferences.saveChoice(context, query, selectedChoice)
-            }
-            pendingManualChoice = false
-            danmu.visibility = View.GONE
-            load(playback.title, selectedChoice)
-        } else if (playback.title.isBlank() && selectedChoice != null &&
-            loadedChoiceId != selectedChoice?.id) {
-            load(playback.title, selectedChoice)
+        if (manualTimeline == null && query != matchQuery) {
+            clearMatch()
+            if (query != null) load(query, OverlayPreferences.choice(context, query))
         }
         if (comments.isNotEmpty()) {
+            val clock = manualTimeline?.sync(playback.clock, SystemClock.elapsedRealtime(), playback.reportedSpeed) ?: playback.clock
+            if (clock == null) {
+                danmu.visibility = View.GONE
+                return
+            }
             val style = OverlayPreferences.displaySettings(context, packageName)
-            danmu.show(
-                comments,
-                VideoClock(playback.position, playback.updatedAt, playback.speed),
-                style.style,
-                style.offsetMs + OverlayPreferences.offset(context, query)
-            )
+            danmu.show(comments, clock, style.style, style.offsetMs + episodeOffset(matchQuery))
         }
+    }
+
+    private fun episodeOffset(query: EpisodeQuery?): Int = when {
+        query == null -> 0
+        query.title.isBlank() -> untitledOffset
+        else -> OverlayPreferences.offset(context, query)
     }
 
     private fun showButtonIfAllowed(hasVideo: Boolean, playbackStarted: Boolean) {
@@ -538,35 +654,36 @@ private class PlayerOverlayInstance(
         }
     }
 
-    private fun load(title: String, choice: OverlayChoice?) {
-        loadingTitle = title
-        loadedChoiceId = choice?.id
-        showTip("正在加载弹幕", false)
+    private fun load(query: EpisodeQuery, choice: OverlayChoice?) {
+        matchQuery = query
+        selectedChoice = choice
+        matchStatus = "正在加载弹幕 · ${choice?.label ?: query.title}"
+        showTip(matchStatus, false)
         matchJob?.cancel()
         matchJob = scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) { OverlayComments.load(context, title, choice) }
+            val result = runCatchingCancellable {
+                withContext(Dispatchers.IO) {
+                    OverlayComments.load(context, query.title, choice).also {
+                        check(it.comments.isNotEmpty()) { "已找到剧集，弹幕源暂未返回弹幕" }
+                    }
+                }
             }
-            val currentPlayback = PlayerOverlayRuntime.playbackSnapshot()
-            if (!active || !currentPlayback.available || currentPlayback.title != title) return@launch
-            loadingTitle = ""
+            if (!active || selectedChoice != choice || (query != matchQuery && !query.adoptsTitle(matchQuery))) return@launch
+            matchJob = null
             result.onSuccess { episode ->
-                loadedTitle = title
                 comments = episode.comments
-                danmu.show(
-                    comments,
-                    PlayerOverlayRuntime.playbackSnapshot().toClock(),
-                    OverlayPreferences.displaySettings(context, packageName).style,
-                    OverlayPreferences.displaySettings(context, packageName).offsetMs
-                )
-                showTip("匹配到${episode.label} · ${comments.size} 条弹幕", true)
+                matchStatus = "${episode.label} · ${comments.size} 条弹幕"
+                val detail = if (manualTimeline != null && PlayerOverlayRuntime.playbackSnapshot().clock == null)
+                    "手动计时，可在面板校准" else episode.label
+                showTip("已加载 ${comments.size} 条弹幕 · $detail", true)
             }.onFailure { error ->
                 Log.w("PlayerOverlay", "Danmu load failed for $packageName", error)
-                loadedTitle = title
                 comments = emptyList()
                 danmu.visibility = View.GONE
-                showTip(error.message ?: "弹幕加载失败（${error.javaClass.simpleName}）", false)
+                matchStatus = error.message ?: "弹幕加载失败（${error.javaClass.simpleName}）"
+                showTip(matchStatus, false)
             }
+            refresh()
         }
     }
 
@@ -654,11 +771,15 @@ private class PlayerOverlayInstance(
         button.visibility = View.GONE
         tip.visibility = View.GONE
         val panelContext = runCatching {
+            val moduleInfo = requireNotNull(moduleApplicationInfo) {
+                "LSPosed 未提供模块应用信息"
+            }
             OverlayPanelContext(
                 context,
-                activity.packageManager.getResourcesForApplication(BuildConfig.APPLICATION_ID)
+                activity.packageManager.getResourcesForApplication(moduleInfo)
             )
         }.getOrElse {
+            Log.e("PlayerOverlay", "Cannot load module resources for player panel in $packageName", it)
             button.visibility = View.VISIBLE
             showTip("无法加载弹幕面板资源", false)
             return
@@ -689,20 +810,19 @@ private class PlayerOverlayInstance(
             setContent {
                 val revision = panelRevision
                 val playback = PlayerOverlayRuntime.playbackSnapshot()
-                val query = playback.title.takeIf(String::isNotBlank)?.let { EpisodeQuery(packageName, it) }
+                val query = matchQuery?.takeIf { manualTimeline != null }
+                    ?: playback.title.takeIf(String::isNotBlank)?.let { EpisodeQuery(packageName, it) }
                 val display = OverlayPreferences.displaySettings(panelContext, packageName)
                 val panelState = OverlayPanelState(
-                    info = when {
-                        loadingTitle.isNotBlank() -> "正在加载弹幕"
-                        loadedTitle.isNotBlank() && comments.isNotEmpty() -> "${playback.title} · ${comments.size} 条弹幕"
-                        else -> playback.title.ifBlank { "等待播放器开始播放" }
-                    },
+                    info = matchStatus.takeIf { query == matchQuery && it.isNotBlank() }
+                        ?: playback.title.ifBlank { "等待播放器开始播放" },
                     display = display,
-                    offset = query?.let { OverlayPreferences.offset(context, it) } ?: 0,
+                    offset = episodeOffset(query),
                     darkTheme = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
                     pkg = packageName,
                     query = query,
-                    choice = selectedChoice
+                    choice = selectedChoice.takeIf { query == matchQuery },
+                    manualClock = manualTimeline?.localClock
                 )
                 OverlayPanel(
                     state = panelState,
@@ -725,18 +845,25 @@ private class PlayerOverlayInstance(
                         refresh()
                     },
                     changeOffset = { value ->
-                        query?.let { OverlayPreferences.saveOffset(panelContext, it, value) }
+                        if (query?.title.isNullOrBlank()) untitledOffset = value
+                        else OverlayPreferences.saveOffset(panelContext, query, value)
                         panelRevision++
                         refresh()
                     },
+                    changeClock = { clock ->
+                        if (manualTimeline?.localClock?.speed == clock.speed) danmu.visibility = View.GONE
+                        manualTimeline?.adjust(clock)
+                        refresh()
+                    },
                     match = { _, choice ->
-                        selectedChoice = choice
-                        pendingManualChoice = query == null && choice != null
-                        loadedChoiceId = null
-                        query?.let { OverlayPreferences.saveChoice(panelContext, it, choice) }
-                        loadedTitle = ""
+                        clearMatch()
+                        query?.takeIf { it.title.isNotBlank() }?.let { OverlayPreferences.saveChoice(panelContext, it, choice) }
                         closePanel()
-                        if (playback.available) load(playback.title, choice)
+                        if (choice != null) {
+                            manualTimeline = ManualDanmuTimeline()
+                            load(query ?: EpisodeQuery(packageName, ""), choice)
+                        }
+                        refresh()
                         true
                     },
                     onBackChanged = { navigateBack = it }
@@ -875,10 +1002,11 @@ private class PlayerOverlayInstance(
         if (buttonExpanded && buttonWindowAttached && panel == null) handler.postDelayed(dock, delayMs)
     }
 
-    private fun PlayerPlaybackSnapshot.toClock() = VideoClock(position, updatedAt, speed)
-
     private data class Quad(val first: Int, val second: Int, val third: Int, val fourth: Int)
 }
+
+private fun isLsposedOverlayMode(preferences: SharedPreferences): Boolean =
+    preferences.getString(VideoShellInjectionRemoteConfig.KEY_OVERLAY_WORK_MODE, "Lsposed") == "Lsposed"
 
 private class OverlayPanelOwner : SavedStateRegistryOwner {
     private val registry = LifecycleRegistry(this)

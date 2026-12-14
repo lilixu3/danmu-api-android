@@ -66,6 +66,7 @@ import com.example.danmuapiapp.ui.screen.settings.SettingsHubScreen
 import com.example.danmuapiapp.ui.screen.settings.CompatModeSettingsScreen
 import com.example.danmuapiapp.ui.screen.settings.ThemeDisplayScreen
 import com.example.danmuapiapp.ui.screen.settings.VideoShellInjectionSettingsScreen
+import com.example.danmuapiapp.ui.screen.settings.PlayerOverlayScreen
 import com.example.danmuapiapp.ui.screen.settings.WorkDirScreen
 import com.example.danmuapiapp.ui.screen.tools.ToolsScreen
 import com.example.danmuapiapp.ui.screen.tools.TunnelScreen
@@ -299,6 +300,7 @@ private fun DanmuApiMainContent() {
                     onOpenDanmuDownload = { navController.navigate(SettingsRoute.DanmuDownload) },
                     onOpenDownloadUpdate = { navController.navigate(SettingsRoute.DownloadUpdate) },
                     onOpenVideoShellInjection = { navController.navigate(SettingsRoute.VideoShellInjection) },
+                    onOpenPlayerOverlay = { navController.navigate(SettingsRoute.PlayerOverlay) },
                     onOpenNetwork = { navController.navigate(SettingsRoute.Network) },
                     onOpenBackupRestore = { navController.navigate(SettingsRoute.BackupRestore) },
                     onOpenGithubToken = { navController.navigate(SettingsRoute.GithubToken) },
@@ -329,7 +331,16 @@ private fun DanmuApiMainContent() {
                 DownloadUpdateSettingsScreen(onBack = { navController.popBackStack() })
             }
             composable(SettingsRoute.VideoShellInjection) {
-                VideoShellInjectionSettingsScreen(onBack = { navController.popBackStack() })
+                VideoShellInjectionSettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenRunMode = { navController.navigate(SettingsRoute.RuntimeAndDir) }
+                )
+            }
+            composable(SettingsRoute.PlayerOverlay) {
+                PlayerOverlayScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenRunMode = { navController.navigate(SettingsRoute.RuntimeAndDir) }
+                )
             }
             composable(SettingsRoute.Network) {
                 NetworkSettingsScreen(onBack = { navController.popBackStack() })

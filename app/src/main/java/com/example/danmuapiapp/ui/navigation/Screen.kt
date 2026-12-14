@@ -49,6 +49,7 @@ object SettingsRoute {
     const val DanmuDownload = "settings_danmu_download"
     const val DownloadUpdate = "settings_download_update"
     const val VideoShellInjection = "settings_video_shell_injection"
+    const val PlayerOverlay = "settings_player_overlay"
     const val Network = "settings_network"
     const val Proxy = "settings_proxy"
     const val GithubToken = "settings_github_token"

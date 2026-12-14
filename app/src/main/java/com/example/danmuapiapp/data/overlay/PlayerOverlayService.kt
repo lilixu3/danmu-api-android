@@ -45,7 +45,7 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
     private var announcedSuccess: EpisodeQuery? = null
     private var display = OverlayDisplaySettings()
     private var selected: OverlayChoice? = null
-    private var untitledChoice: OverlayChoice? = null
+    private var manualTimeline: ManualDanmuTimeline? = null
     private var offsetMs = 0
     private var lastClock: VideoClock? = null
     private var panelStatus = "等待播放器开始播放"
@@ -54,7 +54,8 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
         if (!controlsEligible || visit.controlsHidden) return
         val pkg = visit.pkg ?: return
         controls?.update(
-            OverlayPanelState(panelStatus, display, offsetMs, appUsesDarkTheme(), pkg, current?.takeIf { it.pkg == pkg }, selected),
+            OverlayPanelState(panelStatus, display, offsetMs, appUsesDarkTheme(), pkg, current?.takeIf { it.pkg == pkg },
+                selected, manualTimeline?.localClock),
             videoActive,
             showButton = buttonVisibility.shows(mode, pkg)
         )
@@ -72,27 +73,30 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
     private fun selectEpisode(panel: OverlayPanelState, choice: OverlayChoice?): Boolean {
         if (!controlsEligible || visit.controlsHidden || visit.pkg != panel.pkg || panel.query != current ||
             !buttonVisibility.shows(mode, panel.pkg) || !OverlayPreferences.read(this).allows(panel.pkg)) return false
-        if (choice == selected && cached?.first == current && cached != null) return true
+        if (choice == selected && cached?.first == current && cached != null && manualTimeline != null) return true
         val key = current ?: EpisodeQuery(panel.pkg, "")
         if (key.title.isNotEmpty()) OverlayPreferences.saveChoice(this, key, choice)
-        else untitledChoice = choice
+        else offsetMs = 0
         loading?.cancel()
         loading = null
         cached = null
         removeWindow()
         current = key.takeIf { it.title.isNotEmpty() || choice != null }
         selected = choice
+        manualTimeline = choice?.let { ManualDanmuTimeline() }
+        lastClock = null
         announcedLoading = null
         announcedSuccess = null
         retryAt = 0
         retryDelay = 2000
         panelStatus = if (current == null) "等待播放器提供剧名" else "准备加载弹幕"
+        if (choice != null) load(key, choice)
         refreshControls()
         return true
     }
 
     private fun announce(key: EpisodeQuery, success: Boolean, message: String) {
-        if (!controlsEligible || !videoActive || visit.controlsHidden || visit.pkg != key.pkg) return
+        if (!controlsEligible || (!videoActive && manualTimeline == null) || visit.controlsHidden || visit.pkg != key.pkg) return
         if (success) {
             if (announcedSuccess == key) return
             announcedSuccess = key
@@ -120,7 +124,14 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
             resetDisplay = { pkg ->
                 if (visit.pkg == pkg && controlsEligible) OverlayPreferences.resetPlayerDisplay(this, pkg)
             },
-            changeOffset = { ms -> current?.let { OverlayPreferences.saveOffset(this, it, ms) } },
+            changeOffset = { ms -> current?.let {
+                if (it.title.isNotBlank()) OverlayPreferences.saveOffset(this, it, ms) else offsetMs = ms
+            } },
+            changeClock = { clock ->
+                if (manualTimeline?.localClock?.speed == clock.speed) layer?.visibility = View.INVISIBLE
+                manualTimeline?.adjust(clock)
+                refreshControls()
+            },
             hideForVisit = {
                 visit.hideControls()
                 controls?.dismiss()
@@ -139,7 +150,7 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
         if (key?.startsWith("match/") == true || key?.startsWith("name/") == true) return
         if (key?.startsWith("style.") == true || key?.startsWith("offset/") == true) {
             display = OverlayPreferences.displaySettings(this, visit.pkg)
-            offsetMs = current?.let { OverlayPreferences.offset(this, it) } ?: 0
+            current?.takeIf { it.title.isNotBlank() }?.let { offsetMs = OverlayPreferences.offset(this, it) }
             val data = cached?.takeIf { it.first == current }?.second
             lastClock?.let { clock ->
                 if (data != null && current?.pkg == visit.pkg) {
@@ -154,7 +165,7 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
     private fun restart() {
         stopPolling()
         val config = OverlayPreferences.read(this)
-        if (!config.canWatch) return
+        if (!OverlayPreferences.workMode(this).usesSystemWindow || !config.canWatch) return
         buttonVisibility = OverlayPreferences.buttonVisibility(this)
         mode = config.mode
         polling = scope.launch {
@@ -189,14 +200,16 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
         val previousPackage = visit.pkg
         if (visit.observe(sample.pkg, sample.betweenActivities, sample.visitId)) {
             if (visit.pkg != previousPackage) display = OverlayPreferences.displaySettings(this, visit.pkg)
-            if (current?.title.isNullOrEmpty()) {
-                untitledChoice = null
+            if (current?.title.isNullOrEmpty() || manualTimeline != null) {
+                manualTimeline = null
                 if (current != null) {
                     current = null
                     selected = null
                     cached = null
                     loading?.cancel()
                     loading = null
+                    offsetMs = 0
+                    lastClock = null
                     removeWindow()
                 }
             }
@@ -206,7 +219,7 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
             panelStatus = "等待播放器开始播放"
         }
         videoActive = sample.videoActive
-        controlsEligible = sample.pkg != null && (mode == OverlayMode.Whitelist || sample.hasMedia)
+        controlsEligible = sample.pkg != null && (mode == OverlayMode.Whitelist || sample.hasMedia || manualTimeline != null)
         if (!controlsEligible) controls?.dismiss()
     }
 
@@ -214,24 +227,21 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
         val now = SystemClock.elapsedRealtime()
         // Keep the pending match through brief gaps within this player. Recreating
         // a MediaSession does not change what the title matcher would request.
-        val candidate = if (sample.pkg != null && sample.query == null && untitledChoice != null)
-            sample.copy(query = EpisodeQuery(sample.pkg, "")) else sample
-        val key = matchTracker.select(current, candidate, now)
-        if (key != current) {
+        val key = matchTracker.select(current, sample, now)
+        if (key != null && current?.adoptsTitle(key) == true && manualTimeline != null) {
+            // A late title identifies the same manual request, including while it is downloading.
+            OverlayPreferences.saveChoice(this, key, selected)
+            cached?.let { cached = key to it.second }
+            if (announcedLoading == current) announcedLoading = key
+            if (announcedSuccess == current) announcedSuccess = key
+            current = key
+            offsetMs = OverlayPreferences.offset(this, key)
+        } else if (key != current) {
             loading?.cancel()
             loading = null
             removeWindow()
-            val adopt = untitledChoice?.takeIf { current?.pkg == key?.pkg && current?.title == "" && key?.title?.isNotEmpty() == true }
-            if (key != null && adopt != null) {
-                OverlayPreferences.saveChoice(this, key, adopt)
-                cached?.takeIf { it.first == current }?.let { cached = key to it.second }
-            }
-            selected = when {
-                key == null -> null
-                key.title.isEmpty() -> untitledChoice
-                else -> adopt ?: OverlayPreferences.choice(this, key)
-            }
-            if (key?.title != "") untitledChoice = null
+            manualTimeline = null
+            selected = key?.let { OverlayPreferences.choice(this, it) }
             current = key
             offsetMs = key?.let { OverlayPreferences.offset(this, it) } ?: 0
             lastClock = null
@@ -241,34 +251,42 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
             retryDelay = 2000
             lastClockAt = 0
         }
-        if (sample.status.isNotEmpty()) {
+        if (sample.status.isNotEmpty() && manualTimeline == null) {
             panelStatus = sample.status
             OverlayStatus.lastResult.value = sample.status
         }
         if (key == null) return
-        if (!videoActive) layer?.visibility = View.INVISIBLE
-        if (sample.pkg != key.pkg || (candidate.query != null && candidate.query != key)) {
+        if (sample.pkg != key.pkg || (sample.query != null && sample.query != key && !key.adoptsTitle(sample.query))) {
             layer?.visibility = View.INVISIBLE
             return
         }
-        if (sample.clock != null) {
+        val episode = cached?.takeIf { it.first == key }?.second
+        val clock = if (episode != null && manualTimeline != null) {
+            manualTimeline?.sync(sample.clock.takeIf { sample.videoActive }, now, sample.reportedSpeed)
+        } else sample.clock
+        if (clock != null) {
             lastClockAt = now
-            lastClock = sample.clock
+            lastClock = clock
         } else if (now - lastClockAt > 1500) layer?.visibility = View.INVISIBLE
 
-        val episode = cached?.takeIf { it.first == key }?.second
+        if (!videoActive && manualTimeline == null) layer?.visibility = View.INVISIBLE
         if (episode != null) {
-            if (sample.clock != null && videoActive) {
+            if (clock != null && (videoActive || manualTimeline != null)) {
                 panelStatus = "${episode.label} · ${episode.comments.size} 条弹幕"
                 OverlayStatus.lastResult.value = panelStatus
-                announce(key, true, "已加载 ${episode.comments.size} 条弹幕 · ${episode.label}")
-                showWindow(episode.comments, sample.clock)
+                val detail = if (manualTimeline?.localClock != null) "手动计时，可在面板校准" else episode.label
+                announce(key, true, "已加载 ${episode.comments.size} 条弹幕 · $detail")
+                showWindow(episode.comments, clock)
             }
             return
         }
         val choice = selected
-        if ((!videoActive || candidate.query == null) && choice == null) return
+        if ((!videoActive || sample.query == null) && choice == null) return
         if (loading?.isActive == true || now < retryAt) return
+        load(key, choice)
+    }
+
+    private fun load(key: EpisodeQuery, choice: OverlayChoice?) {
         val label = choice?.label ?: key.title
         panelStatus = "正在加载弹幕 · $label"
         OverlayStatus.lastResult.value = panelStatus
@@ -281,12 +299,14 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
                     }
                 }
             }
-            if (current != key || selected != choice || !OverlayPreferences.read(this@PlayerOverlayService).allows(key.pkg)) return@launch
+            val target = current ?: return@launch
+            if ((target != key && !key.adoptsTitle(target)) || selected != choice ||
+                !OverlayPreferences.read(this@PlayerOverlayService).allows(key.pkg)) return@launch
             result.onSuccess {
-                cached = key to it
+                cached = target to it
                 panelStatus = "${it.label} · ${it.comments.size} 条弹幕"
                 OverlayStatus.lastResult.value = panelStatus
-                announce(key, true, "已加载 ${it.comments.size} 条弹幕 · ${it.label}")
+                if (manualTimeline == null) announce(target, true, "已加载 ${it.comments.size} 条弹幕 · ${it.label}")
             }.onFailure {
                 retryAt = SystemClock.elapsedRealtime() + retryDelay
                 val reason = if (it is java.io.IOException) "无法读取本地弹幕 API" else it.message ?: "加载失败"
@@ -353,7 +373,8 @@ class PlayerOverlayService : NotificationListenerService(), SharedPreferences.On
         loading = null
         current = null
         selected = null
-        untitledChoice = null
+        manualTimeline = null
+        offsetMs = 0
         matchTracker = OverlayMatchTracker()
         controlsEligible = false
         controls?.dismiss()

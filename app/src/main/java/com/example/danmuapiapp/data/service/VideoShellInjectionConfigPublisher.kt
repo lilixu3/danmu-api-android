@@ -6,6 +6,8 @@ import android.os.Build
 import com.example.danmuapiapp.data.overlay.OverlayPreferences
 import com.example.danmuapiapp.data.overlay.OverlayDisplaySetting
 import com.example.danmuapiapp.data.overlay.OverlayConfig
+import com.example.danmuapiapp.data.overlay.OverlayEnvironment
+import com.example.danmuapiapp.data.overlay.OverlayWorkMode
 import com.example.danmuapiapp.data.overlay.FILMLY
 import com.example.danmuapiapp.domain.model.RunMode
 import com.example.danmuapiapp.data.util.RuntimeApiAccessResolver
@@ -24,6 +26,7 @@ internal object VideoShellInjectionRemoteConfig {
     const val KEY_CORE_PORT = "core_port"
     const val KEY_CORE_TOKEN = "core_token"
     const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+    const val KEY_OVERLAY_WORK_MODE = "overlay_work_mode"
     const val KEY_ROOT_MODE = "root_mode"
     const val KEY_FILMLY_CLOCK_ENABLED = "overlay_filmly_clock_enabled"
     const val RUNTIME_PREF_GROUP = "runtime"
@@ -31,6 +34,9 @@ internal object VideoShellInjectionRemoteConfig {
     const val API_102_VERSION = 102
     val TARGET_PACKAGES = setOf("com.fongmi.android.tv", "com.github.tvbox.osc")
     val NATIVE_HOST_PACKAGES = OverlayConfig.nativeHosts
+
+    fun scopedPlayers(scope: Set<String>, modulePackage: String) =
+        scope - NATIVE_HOST_PACKAGES - setOf(modulePackage, "android", "com.android.systemui")
 }
 
 /**
@@ -134,24 +140,65 @@ internal object VideoShellInjectionConfigPublisher {
     private fun publishOverlay(context: Context) {
         val service = VideoShellXposedServiceRegistry.currentService() ?: return
         runCatching {
-            val remote = service.getRemotePreferences(VideoShellInjectionRemoteConfig.PREF_GROUP)
-            val prefs = OverlayPreferences.prefs(context)
-            val enabled = RuntimeModePrefs.get(context) == RunMode.Root &&
-                prefs.getBoolean(OverlayPreferences.LSPOSED_ENABLED_KEY, false)
-            val scope = runCatching { service.scope.toSet() }.getOrDefault(emptySet())
-            val edit = remote.edit()
-                .putBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, enabled)
-                .putBoolean(VideoShellInjectionRemoteConfig.KEY_FILMLY_CLOCK_ENABLED,
-                    enabled && FILMLY in scope && RuntimeModePrefs.get(context) == RunMode.Root)
-                .putBoolean(VideoShellInjectionRemoteConfig.KEY_ROOT_MODE, RuntimeModePrefs.get(context) == RunMode.Root)
-            OverlayDisplaySetting.entries.forEach { setting ->
-                edit.putInt(setting.key, prefs.getInt(setting.key, setting.default))
-            }
-            check(edit.commit())
-        }.onFailure { android.util.Log.w("PlayerOverlay", "无法同步影视壳悬浮弹幕名单", it) }
+            writeOverlay(context, service, OverlayPreferences.workMode(context), OverlayPreferences.isLsposedEnabled(context))
+        }.onFailure { android.util.Log.w("PlayerOverlay", "无法同步悬浮窗弹幕设置", it) }
     }
 
-    fun publishToPreferences(context: Context, remotePrefs: SharedPreferences): Boolean {
+    // Serialize explicit changes with background publishes. A failed remote write keeps the old mode.
+    @Synchronized
+    fun changeOverlay(
+        context: Context,
+        mode: OverlayWorkMode,
+        environment: OverlayEnvironment,
+        lsposedEnabled: Boolean? = null,
+        refreshing: Boolean = false
+    ) {
+        val lsposed = mode == OverlayWorkMode.Lsposed
+        val leavingLsposed = OverlayPreferences.workMode(context) == OverlayWorkMode.Lsposed && !lsposed
+        if (lsposed || (leavingLsposed && environment.lsposedActive)) {
+            val service = VideoShellXposedServiceRegistry.currentService()
+            check(environment.lsposedActive && service != null && canPublish(service, scopeReady = true)) {
+                "请先在 LSPosed 中激活本模块"
+            }
+            writeOverlay(context, service, mode, lsposedEnabled ?: OverlayPreferences.isLsposedEnabled(context),
+                requirePlayer = lsposed && !refreshing && lsposedEnabled != false, refreshing = refreshing)
+        }
+        if (lsposedEnabled != null) {
+            OverlayPreferences.prefs(context).edit().putBoolean(OverlayPreferences.LSPOSED_ENABLED_KEY, lsposedEnabled).apply()
+        }
+        OverlayPreferences.storeMode(context, mode, environment)
+    }
+
+    private fun writeOverlay(
+        context: Context,
+        service: XposedService,
+        mode: OverlayWorkMode,
+        requested: Boolean,
+        requirePlayer: Boolean = false,
+        refreshing: Boolean = false
+    ) {
+        val remote = service.getRemotePreferences(VideoShellInjectionRemoteConfig.PREF_GROUP)
+        val players = VideoShellInjectionRemoteConfig.scopedPlayers(service.scope.toSet(), context.packageName)
+        check(!requirePlayer || players.isNotEmpty()) { "请先在 LSPosed 作用域中勾选播放器" }
+        val enabled = mode == OverlayWorkMode.Lsposed && requested && players.isNotEmpty()
+        val filmlyClock = enabled && FILMLY in players
+        if (refreshing && remote.getString(VideoShellInjectionRemoteConfig.KEY_OVERLAY_WORK_MODE, null) == mode.name &&
+            remote.getBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, false) == enabled &&
+            remote.getBoolean(VideoShellInjectionRemoteConfig.KEY_FILMLY_CLOCK_ENABLED, false) == filmlyClock) return
+        val prefs = OverlayPreferences.prefs(context)
+        val edit = remote.edit()
+            .putBoolean(VideoShellInjectionRemoteConfig.KEY_OVERLAY_ENABLED, enabled)
+            .putString(VideoShellInjectionRemoteConfig.KEY_OVERLAY_WORK_MODE, mode.name)
+            .putBoolean(VideoShellInjectionRemoteConfig.KEY_FILMLY_CLOCK_ENABLED, filmlyClock)
+            .putBoolean(VideoShellInjectionRemoteConfig.KEY_ROOT_MODE, RuntimeModePrefs.get(context) == RunMode.Root)
+        if (enabled) edit.putRuntimeAccess(context)
+        OverlayDisplaySetting.entries.forEach { setting ->
+            edit.putInt(setting.key, prefs.getInt(setting.key, setting.default))
+        }
+        check(edit.commit()) { "LSPosed 未能保存悬浮窗弹幕设置" }
+    }
+
+    private fun SharedPreferences.Editor.putRuntimeAccess(context: Context): SharedPreferences.Editor {
         val access = RuntimeApiAccessResolver.resolve(
             context = context,
             prefs = context.getSharedPreferences(
@@ -160,9 +207,12 @@ internal object VideoShellInjectionConfigPublisher {
             ),
             defaultPort = DEFAULT_CORE_PORT
         )
-        return remotePrefs.edit()
-            .putInt(VideoShellInjectionRemoteConfig.KEY_CORE_PORT, access.port)
+        return putInt(VideoShellInjectionRemoteConfig.KEY_CORE_PORT, access.port)
             .putString(VideoShellInjectionRemoteConfig.KEY_CORE_TOKEN, access.runtimeToken)
+    }
+
+    fun publishToPreferences(context: Context, remotePrefs: SharedPreferences): Boolean {
+        return remotePrefs.edit().putRuntimeAccess(context)
             .putBoolean(VideoShellInjectionRemoteConfig.KEY_ROOT_MODE,
                 RuntimeModePrefs.get(context) == RunMode.Root)
             .commit()

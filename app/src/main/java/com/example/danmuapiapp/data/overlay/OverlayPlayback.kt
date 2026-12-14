@@ -61,6 +61,35 @@ internal data class VideoClock(val position: Long, val updatedAt: Long, val spee
     fun at(now: Long) = (position + ((now - updatedAt).coerceAtLeast(0) * speed.toDouble()).toLong()).coerceAtLeast(0)
 }
 
+// Only an explicit selection in the current player visit may start a local clock.
+internal class ManualDanmuTimeline {
+    private var lastClock: VideoClock? = null
+    private var lastReportedSpeed: Float? = null
+    var localClock: VideoClock? = null
+        private set
+
+    fun sync(player: VideoClock?, now: Long, reportedSpeed: Float? = null): VideoClock {
+        val previous = lastClock
+        val clock = player ?: if (previous == null || localClock == null ||
+            (reportedSpeed != null && reportedSpeed != lastReportedSpeed)) {
+            VideoClock(previous?.at(now) ?: 0, now, reportedSpeed ?: previous?.speed ?: 1f)
+        } else previous
+        localClock = clock.takeIf { player == null }
+        lastReportedSpeed = reportedSpeed
+        lastClock = clock
+        return clock
+    }
+
+    fun adjust(clock: VideoClock) {
+        if (localClock == null) return
+        lastClock = clock
+        localClock = clock
+    }
+}
+
+internal fun EpisodeQuery.adoptsTitle(next: EpisodeQuery?) =
+    title.isBlank() && next != null && next.pkg == pkg && next.title.isNotBlank()
+
 internal class PlaybackTimeline {
     private var clock: VideoClock? = null
     private var lastPosition = -1L
@@ -125,7 +154,8 @@ internal data class OverlayRateSync(val pkg: String, val source: PlaybackRateSou
 internal data class OverlaySample(
     val pkg: String? = null, val query: EpisodeQuery? = null, val clock: VideoClock? = null, val status: String = "",
     val betweenActivities: Boolean = false, val hasMedia: Boolean = query != null, val visitId: Long = 0,
-    val videoActive: Boolean = false, val rateSource: PlaybackRateSource? = null
+    val videoActive: Boolean = false, val rateSource: PlaybackRateSource? = null,
+    val reportedSpeed: Float? = null
 )
 
 internal class OverlayVisit {
@@ -305,7 +335,8 @@ internal class OverlayPlaybackReader(private val context: Context) {
             clock == null -> "$pkg · 等待播放进度"
             query == null -> "播放器未提供标题，可手动搜索剧集"
             else -> ""
-        }, hasMedia = true, videoActive = videoActive, rateSource = rateSource.takeIf { clock != null })
+        }, hasMedia = true, videoActive = videoActive, rateSource = rateSource.takeIf { clock != null },
+            reportedSpeed = speed)
     }
 
     private data class SessionSample(val token: MediaSession.Token, val state: PlaybackState?, val mediaId: String, val title: String, val labelRate: Float?, val native: VideoClock?) {

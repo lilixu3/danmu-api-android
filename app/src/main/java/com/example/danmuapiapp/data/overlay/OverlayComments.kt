@@ -1,9 +1,6 @@
 package com.example.danmuapiapp.data.overlay
 
 import android.content.Context
-import android.net.Uri
-import android.os.Bundle
-import com.example.danmuapiapp.BuildConfig
 import com.example.danmuapiapp.data.repository.DanmuFilePreviewParser
 import com.example.danmuapiapp.data.repository.buildDanmuCommentUrl
 import com.example.danmuapiapp.data.repository.useCancellableResponse
@@ -59,12 +56,12 @@ internal object OverlayCommentApi {
         }
     }
 
-    suspend fun load(context: Context, title: String, choice: OverlayChoice? = null): OverlayEpisode {
-        val access = access(context)
-        return if (choice != null) loadEpisode(access, choice) else load(access, title)
-    }
+    suspend fun load(context: Context, title: String, choice: OverlayChoice? = null): OverlayEpisode =
+        load(access(context), title, choice)
 
-    internal suspend fun load(access: RuntimeApiAccess, title: String): OverlayEpisode {
+    internal suspend fun load(access: RuntimeApiAccess, title: String, choice: OverlayChoice? = null): OverlayEpisode {
+        if (choice != null) return loadEpisode(access, choice)
+        check(title.isNotBlank()) { "播放器未提供标题，可手动搜索剧集" }
         val base = base(access)
         val body = JSONObject().put("fileName", title).toString().toRequestBody("application/json".toMediaType())
         val matchRequest = Request.Builder().url("$base/api/v2/match").applyRuntimeApiAuth(access).post(body).build()
@@ -81,7 +78,7 @@ internal object OverlayCommentApi {
         return loadEpisode(access, OverlayChoice(id, label.ifBlank { title }))
     }
 
-    internal suspend fun loadEpisode(access: RuntimeApiAccess, chosen: OverlayChoice): OverlayEpisode {
+    private suspend fun loadEpisode(access: RuntimeApiAccess, chosen: OverlayChoice): OverlayEpisode {
         val url = buildDanmuCommentUrl(base(access), DanmuDownloadFormat.Json, chosen.id, "")
         val request = Request.Builder().url(url).applyRuntimeApiAuth(access).build()
         return client.newCall(request).useCancellableResponse { response ->
@@ -113,59 +110,15 @@ internal object OverlayCommentApi {
 }
 
 internal object OverlayComments {
-    private fun call(context: Context, method: String, extras: Bundle = Bundle()): Bundle {
-        val uri = Uri.parse("content://${BuildConfig.APPLICATION_ID}.overlay-api")
-        val result = context.contentResolver.call(uri, method, null, extras)
-            ?: error("弹幕服务没有响应")
-        result.getString("error")?.let { error(it) }
-        return result
-    }
+    suspend fun search(context: Context, keyword: String): String =
+        OverlayCommentApi.search(context, keyword)
 
-    suspend fun search(context: Context, keyword: String): String = withContext(Dispatchers.IO) {
-        call(context, "search", Bundle().apply { putString("keyword", keyword) })
-            .getString("result").orEmpty()
-    }
+    suspend fun episodes(context: Context, animeId: Long): String =
+        OverlayCommentApi.episodes(context, animeId)
 
-    suspend fun episodes(context: Context, animeId: Long): String = withContext(Dispatchers.IO) {
-        call(context, "episodes", Bundle().apply { putLong("anime_id", animeId) })
-            .getString("result").orEmpty()
-    }
+    suspend fun load(context: Context, title: String, choice: OverlayChoice? = null): OverlayEpisode =
+        OverlayCommentApi.load(context, title, choice)
 
-    suspend fun load(context: Context, title: String, choice: OverlayChoice? = null): OverlayEpisode = withContext(Dispatchers.IO) {
-        val response = call(context, "load", Bundle().apply {
-            putString("title", title)
-            choice?.let {
-                putLong("episode_id", it.id)
-                putString("episode_label", it.label)
-            }
-        })
-        val id = response.getString("load_id") ?: error("弹幕读取结果已失效")
-        val count = response.getInt("count").coerceIn(0, 100_000)
-        val comments = ArrayList<OverlayComment>(count)
-        var offset = 0
-        while (offset < count) {
-            coroutineContext.ensureActive()
-            val chunk = call(context, "comments", Bundle().apply {
-                putString("load_id", id)
-                putInt("offset", offset)
-                putInt("limit", 500)
-            })
-            @Suppress("DEPRECATION")
-            val items = chunk.getParcelableArrayList<Bundle>("items").orEmpty()
-            items.forEach { item ->
-                comments += OverlayComment(
-                    item.getLong("time_ms"), item.getInt("mode"), item.getInt("color"), item.getString("text").orEmpty()
-                )
-            }
-            if (items.isEmpty()) break
-            offset += items.size
-        }
-        OverlayEpisode(response.getString("label").orEmpty(), comments)
-    }
-
-    internal suspend fun load(access: RuntimeApiAccess, title: String): OverlayEpisode =
-        OverlayCommentApi.load(access, title)
-
-    internal suspend fun loadEpisode(access: RuntimeApiAccess, choice: OverlayChoice): OverlayEpisode =
-        OverlayCommentApi.loadEpisode(access, choice)
+    internal suspend fun load(access: RuntimeApiAccess, title: String, choice: OverlayChoice? = null): OverlayEpisode =
+        OverlayCommentApi.load(access, title, choice)
 }

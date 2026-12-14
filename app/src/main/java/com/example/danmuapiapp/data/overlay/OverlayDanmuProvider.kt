@@ -8,10 +8,8 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.util.Log
-import com.example.danmuapiapp.data.service.RuntimeModePrefs
 import com.example.danmuapiapp.data.service.VideoShellInjectionRemoteConfig
 import com.example.danmuapiapp.data.service.VideoShellXposedServiceRegistry
-import com.example.danmuapiapp.domain.model.RunMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
@@ -94,15 +92,14 @@ internal object OverlayDanmuRequestHandler {
     }
 
     private fun authorizedCaller(context: Context, callingUid: Int): String {
-        check(RuntimeModePrefs.get(context) == RunMode.Root) { "播放器悬浮弹幕仅在 Root 模式开放" }
-        check(OverlayPreferences.isLsposedEnabled(context)) { "播放器悬浮弹幕已关闭" }
+        check(OverlayPreferences.workMode(context) == OverlayWorkMode.Lsposed &&
+            OverlayPreferences.isLsposedEnabled(context)) { "LSPosed 悬浮窗弹幕已关闭" }
         val packages = context.packageManager.getPackagesForUid(callingUid)?.toSet().orEmpty()
         check(packages.isNotEmpty()) { "无法确认播放器身份" }
         val service = VideoShellXposedServiceRegistry.currentService()
             ?: error("LSPosed Service 未连接")
-        val scopedPlayers = runCatching { service.scope.toSet() }.getOrDefault(emptySet()) -
-            VideoShellInjectionRemoteConfig.NATIVE_HOST_PACKAGES - context.packageName
-        return packages.firstOrNull { it == FILMLY && it in scopedPlayers }
+        val scopedPlayers = VideoShellInjectionRemoteConfig.scopedPlayers(service.scope.toSet(), context.packageName)
+        return packages.firstOrNull { it in scopedPlayers }
             ?: error("请求应用不在 LSPosed 播放器作用域中")
     }
 

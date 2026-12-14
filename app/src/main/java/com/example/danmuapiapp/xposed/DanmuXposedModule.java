@@ -45,7 +45,7 @@ public class DanmuXposedModule extends XposedModule {
     private static final String HOOK_ID_ON_STOP = "danmuapi.instrumentation.callActivityOnStop";
     private static final String HOOK_ID_ON_DESTROY = "danmuapi.instrumentation.callActivityOnDestroy";
     private static final String KEY_OVERLAY_ENABLED = "overlay_enabled";
-    private static final String KEY_ROOT_MODE = "root_mode";
+    private static final String KEY_OVERLAY_WORK_MODE = "overlay_work_mode";
     private static final java.util.Set<String> NATIVE_HOST_PACKAGES = new java.util.HashSet<>(java.util.Arrays.asList(
         "com.fongmi.android.tv", "com.fongmi.android.tw", "com.github.tvbox.osc",
         "com.newbox.mobile", "com.truthvision.homecare.nb.bn"));
@@ -212,6 +212,7 @@ public class DanmuXposedModule extends XposedModule {
         moduleGenerationActive = true;
         restoreHotReloadState(param);
         unhookOldHotReloadHandles(param);
+        PlayerOverlayEngineHooks.resetHooksForReload();
         if (MODULE_PACKAGE.equals(packageName)) {
             log(Log.INFO, TAG, "api102 hot reloaded in module app; skip target hooks");
             return;
@@ -219,15 +220,16 @@ public class DanmuXposedModule extends XposedModule {
         lifecycleHooked = false;
         try {
             nativeHostPackage = NATIVE_HOST_PACKAGES.contains(packageName);
-            boolean filmlyPackage = FilmlyRatePublisher.PACKAGE.equals(packageName);
-            if (!nativeHostPackage && !filmlyPackage) {
+            if (!shouldHookProcess()) {
                 lifecycleHooked = true;
-                log(Log.INFO, TAG, "player overlay currently supports Filmly only; skipping " + packageName);
+                log(Log.INFO, TAG, "no applicable hooks for " + packageName);
                 return;
             }
-            if (filmlyPackage) hookMediaSessionState();
+            boolean filmlyPackage = FilmlyRatePublisher.PACKAGE.equals(packageName);
+            if (isPlayerOverlayTarget()) hookMediaSessionState();
             hookActivityLifecycle();
             if (filmlyPackage) registerTargetLifecycleCallbacksFromCurrentApplication();
+            if (isPlayerOverlayTarget() && !filmlyPackage) installPlayerEngineHooks(currentTargetClassLoader());
             lifecycleHooked = true;
             log(Log.INFO, TAG, "api102 hot reloaded in " + param.getProcessName() + "; activity lifecycle re-hooked");
         } catch (Throwable throwable) {
@@ -254,12 +256,12 @@ public class DanmuXposedModule extends XposedModule {
         if (MODULE_PACKAGE.equals(packageName)) return;
         try {
             nativeHostPackage = NATIVE_HOST_PACKAGES.contains(packageName);
-            boolean filmlyPackage = FilmlyRatePublisher.PACKAGE.equals(packageName);
-            if (!nativeHostPackage && !filmlyPackage) {
+            if (!shouldHookProcess()) {
                 lifecycleHooked = true;
-                log(Log.INFO, TAG, "player overlay currently supports Filmly only; skipping " + packageName);
+                log(Log.INFO, TAG, "no applicable hooks for " + packageName);
                 return;
             }
+            boolean filmlyPackage = FilmlyRatePublisher.PACKAGE.equals(packageName);
             if (filmlyPackage) {
                 try {
                     filmlyRatePublisher = new FilmlyRatePublisher();
@@ -268,9 +270,10 @@ public class DanmuXposedModule extends XposedModule {
                     log(Log.WARN, TAG, "Filmly VLC clock hook unavailable", throwable);
                 }
             }
-            if (filmlyPackage) hookMediaSessionState();
+            if (isPlayerOverlayTarget()) hookMediaSessionState();
             hookActivityLifecycle();
             if (filmlyPackage) registerTargetLifecycleCallbacksFromCurrentApplication();
+            if (isPlayerOverlayTarget() && !filmlyPackage) installPlayerEngineHooks(param.getClassLoader());
             lifecycleHooked = true;
             log(Log.INFO, TAG, "activity lifecycle hooked for " + packageName);
         } catch (Throwable throwable) {
@@ -280,7 +283,7 @@ public class DanmuXposedModule extends XposedModule {
 
     private void hookActivityLifecycle() throws NoSuchMethodException {
         activityHookHandles.clear();
-        if (!nativeHostPackage && !MODULE_PACKAGE.equals(packageName)) {
+        if (FilmlyRatePublisher.PACKAGE.equals(packageName)) {
             try {
                 Method applicationAttach = Application.class.getDeclaredMethod("attach", Context.class);
                 installActivityHook(applicationAttach, "danmuapi.application.attach", chain -> {
@@ -337,7 +340,7 @@ public class DanmuXposedModule extends XposedModule {
                 if (FilmlyRatePublisher.PACKAGE.equals(packageName)) {
                     if (filmlyRatePublisher != null) filmlyRatePublisher.onPlayerActivityPaused();
                 }
-                if (FilmlyRatePublisher.PACKAGE.equals(packageName)) PlayerOverlayRuntime.pause(activity);
+                if (isPlayerOverlayTarget()) PlayerOverlayRuntime.pause(activity);
             }
             Object result = chain.proceed();
             if (activity != null) {
@@ -352,7 +355,7 @@ public class DanmuXposedModule extends XposedModule {
             Object result = chain.proceed();
             Activity activity = chain.getArg(0) instanceof Activity ? (Activity) chain.getArg(0) : null;
             if (activity != null) {
-                if (FilmlyRatePublisher.PACKAGE.equals(packageName)) PlayerOverlayRuntime.stop(activity);
+                if (isPlayerOverlayTarget()) PlayerOverlayRuntime.stop(activity);
             }
             return result;
         });
@@ -364,7 +367,7 @@ public class DanmuXposedModule extends XposedModule {
             if (activity != null) {
                 pushCoordinator.markActivityDestroyed(activity);
                 clearInjectionWatch(activity);
-                if (FilmlyRatePublisher.PACKAGE.equals(packageName)) PlayerOverlayRuntime.detach(activity);
+                if (isPlayerOverlayTarget()) PlayerOverlayRuntime.detach(activity);
             }
             return result;
         });
@@ -376,19 +379,60 @@ public class DanmuXposedModule extends XposedModule {
             if (FilmlyRatePublisher.isPlayerActivity(activity)) filmlyRatePublisher.onPlayerActivityResumed();
             else filmlyRatePublisher.onOtherActivityResumed();
         }
+        if (isPlayerOverlayTarget() && !FilmlyRatePublisher.PACKAGE.equals(packageName)) {
+            installPlayerEngineHooks(activity.getClassLoader());
+        }
         SharedPreferences remote = getRemotePreferencesOrNull();
         if (nativeHostPackage) {
             pushCoordinator.markActivityResumed(activity);
             scheduleInject(activity);
             return;
         }
-        if (!FilmlyRatePublisher.PACKAGE.equals(packageName)) return;
-        if (remote == null || !remote.getBoolean(KEY_ROOT_MODE, false)) return;
-        PlayerOverlayRuntime.attach(activity, packageName, remote);
+        if (!isPlayerOverlayTarget()) return;
+        if (remote == null) return;
+        PlayerOverlayRuntime.attach(activity, packageName, remote, getModuleApplicationInfo());
+    }
+
+    private boolean isPlayerOverlayTarget() {
+        return !MODULE_PACKAGE.equals(packageName) && !nativeHostPackage &&
+            !"android".equals(packageName) && !"com.android.systemui".equals(packageName);
+    }
+
+    private boolean shouldHookProcess() {
+        return nativeHostPackage || isPlayerOverlayTarget();
+    }
+
+    private ClassLoader currentTargetClassLoader() {
+        try {
+            Class<?> activityThread = Class.forName("android.app.ActivityThread");
+            Method currentApplication = activityThread.getDeclaredMethod("currentApplication");
+            currentApplication.setAccessible(true);
+            Application application = (Application) currentApplication.invoke(null);
+            return application == null ? null : application.getClassLoader();
+        } catch (Throwable throwable) {
+            log(Log.WARN, TAG, "Target class loader lookup failed: " + throwable.getMessage());
+            return null;
+        }
+    }
+
+    private void installPlayerEngineHooks(ClassLoader classLoader) {
+        if (classLoader == null) return;
+        try {
+            int installed = PlayerOverlayEngineHooks.install(this, classLoader);
+            if (installed > 0) log(Log.INFO, TAG, "installed " + installed + " common player engine hooks");
+        } catch (Throwable throwable) {
+            log(Log.WARN, TAG, "Common player engine hooks unavailable for " + packageName, throwable);
+        }
+    }
+
+    XposedInterface.HookHandle installPlayerEngineHook(
+        Method method, String hookId, XposedInterface.Hooker hooker
+    ) {
+        return installActivityHook(method, hookId, hooker);
     }
 
     private void registerTargetLifecycleCallbacksFromCurrentApplication() {
-        if (!FilmlyRatePublisher.PACKAGE.equals(packageName)) return;
+        if (!isPlayerOverlayTarget()) return;
         try {
             Class<?> activityThread = Class.forName("android.app.ActivityThread");
             Method currentApplication = activityThread.getDeclaredMethod("currentApplication");
@@ -423,7 +467,7 @@ public class DanmuXposedModule extends XposedModule {
             public void onActivityPaused(Activity activity) {
                 traceTargetLifecycle("pause", activity, "Application");
                 if (filmlyRatePublisher != null) filmlyRatePublisher.onPlayerActivityPaused();
-                if (FilmlyRatePublisher.PACKAGE.equals(packageName)) PlayerOverlayRuntime.pause(activity);
+                if (isPlayerOverlayTarget()) PlayerOverlayRuntime.pause(activity);
                 pushCoordinator.markActivityPaused(activity);
                 clearInjectionWatch(activity);
             }
@@ -431,7 +475,7 @@ public class DanmuXposedModule extends XposedModule {
             @Override
             public void onActivityStopped(Activity activity) {
                 traceTargetLifecycle("stop", activity, "Application");
-                if (FilmlyRatePublisher.PACKAGE.equals(packageName)) PlayerOverlayRuntime.stop(activity);
+                if (isPlayerOverlayTarget()) PlayerOverlayRuntime.stop(activity);
             }
 
             @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
@@ -441,7 +485,7 @@ public class DanmuXposedModule extends XposedModule {
                 traceTargetLifecycle("destroy", activity, "Application");
                 pushCoordinator.markActivityDestroyed(activity);
                 clearInjectionWatch(activity);
-                if (FilmlyRatePublisher.PACKAGE.equals(packageName)) PlayerOverlayRuntime.detach(activity);
+                if (isPlayerOverlayTarget()) PlayerOverlayRuntime.detach(activity);
             }
         };
         application.registerActivityLifecycleCallbacks(callbacks);
@@ -481,7 +525,7 @@ public class DanmuXposedModule extends XposedModule {
             PlaybackState state = (PlaybackState) chain.getArg(0);
             if (state == null) {
                 PlayerOverlayRuntime.onPlaybackState((MediaSession) chain.getThisObject(), 0L,
-                    android.os.SystemClock.elapsedRealtime(), 0f, false);
+                    android.os.SystemClock.elapsedRealtime(), 0f, false, false);
                 return result;
             }
             int stateValue = state.getState();
@@ -493,7 +537,7 @@ public class DanmuXposedModule extends XposedModule {
                 (MediaSession) chain.getThisObject(), state.getPosition(), state.getLastPositionUpdateTime(),
                 stateValue == PlaybackState.STATE_PLAYING || stateValue == PlaybackState.STATE_FAST_FORWARDING ||
                     stateValue == PlaybackState.STATE_REWINDING ? state.getPlaybackSpeed() : 0f,
-                available
+                available, stateValue == PlaybackState.STATE_PAUSED
             );
             return result;
         });
@@ -501,8 +545,12 @@ public class DanmuXposedModule extends XposedModule {
 
     private boolean isOverlayEnabled() {
         SharedPreferences remote = getRemotePreferencesOrNull();
-        return remote != null && remote.getBoolean(KEY_ROOT_MODE, false) &&
+        return remote != null && "Lsposed".equals(remote.getString(KEY_OVERLAY_WORK_MODE, "Lsposed")) &&
             remote.getBoolean(KEY_OVERLAY_ENABLED, false);
+    }
+
+    boolean isPlayerOverlayEnabled() {
+        return isOverlayEnabled();
     }
 
     private XposedInterface.HookHandle installActivityHook(Method method, String hookId, XposedInterface.Hooker hooker) {

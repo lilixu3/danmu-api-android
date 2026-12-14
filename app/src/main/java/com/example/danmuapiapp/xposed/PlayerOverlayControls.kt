@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 internal data class OverlayPanelState(
     val info: String = "", val display: OverlayDisplaySettings = OverlayDisplaySettings(), val offset: Int = 0,
     val darkTheme: Boolean = false, val pkg: String = "",
-    val query: EpisodeQuery? = null, val choice: OverlayChoice? = null
+    val query: EpisodeQuery? = null, val choice: OverlayChoice? = null, val manualClock: VideoClock? = null
 )
 
 private class PanelOwner : SavedStateRegistryOwner {
@@ -74,6 +74,7 @@ internal class PlayerOverlayControls(
     private val changeDisplay: (String, OverlayDisplaySetting, Int) -> Unit,
     private val resetDisplay: (String) -> Unit,
     private val changeOffset: (Int) -> Unit,
+    private val changeClock: (VideoClock) -> Unit,
     private val hideForVisit: () -> Unit,
     private val match: (OverlayPanelState, OverlayChoice?) -> Boolean
 ) {
@@ -348,6 +349,7 @@ internal class PlayerOverlayControls(
                     changeDisplay = changeDisplay,
                     resetDisplay = resetDisplay,
                     changeOffset = changeOffset,
+                    changeClock = changeClock,
                     match = match,
                     onBackChanged = { navigateBack = it }
                 )

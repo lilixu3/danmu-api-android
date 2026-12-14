@@ -3,6 +3,8 @@ package com.example.danmuapiapp.data.overlay
 import android.content.SharedPreferences
 import com.example.danmuapiapp.data.util.RuntimeApiAccess
 import com.example.danmuapiapp.xposed.OverlayButtonPosition
+import com.example.danmuapiapp.xposed.PlayerPlaybackSnapshot
+import com.example.danmuapiapp.xposed.manualPositionMs
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -84,16 +86,16 @@ class PlayerOverlayTest {
     }
 
     @Test fun enablingRequiresEveryOverlayPermissionAndReportsWhatIsMissing() {
-        for (mask in 0..15) {
+        val all = (1 shl OverlayPermission.entries.size) - 1
+        for (mask in 0..all) {
             val permissions = OverlayPermissions(
                 mask and 1 != 0,
                 mask and 2 != 0,
-                mask and 4 != 0,
-                mask and 8 != 0
+                mask and 4 != 0
             )
             val expected = OverlayPermission.entries.filterIndexed { index, _ -> mask and (1 shl index) == 0 }
             assertEquals(expected, permissions.missing)
-            assertEquals(mask == 15, permissions.ready)
+            assertEquals(mask == all, permissions.ready)
         }
     }
 
@@ -302,6 +304,65 @@ class PlayerOverlayTest {
         assertNull(tracker.select(second, OverlaySample(betweenActivities = true), 5000))
     }
 
+    @Test fun manualEpisodeWithoutSessionRendersAndCanBePausedAndAligned() {
+        val timeline = ManualDanmuTimeline()
+        val start = timeline.sync(null, 10_000)
+        assertEquals(0L, start.at(10_000))
+        assertSame(start, timeline.sync(null, 11_000))
+        val line = PlacedComment(OverlayComment(1500, 1, -1, "first"), 120f, 0)
+        val presentation = CommentPresentation(listOf(line), 1000, 1, 12f, TRAVEL_MS)
+        presentation.sync(start, 0, 10_000)
+        assertTrue(presentation.frame(11_500))
+        assertEquals(line, presentation.active.single().line)
+        timeline.adjust(VideoClock(1500, 11_500, 0f))
+        assertEquals(1500L, timeline.sync(null, 45_000).at(50_000))
+        timeline.adjust(VideoClock(manualPositionMs("78", "09")!!, 50_000, 1f))
+        assertEquals(4_690_000L, timeline.sync(null, 51_000).at(51_000))
+        assertNull(manualPositionMs("0", "60"))
+        assertNull(manualPositionMs("-1", "20"))
+        assertNull(manualPositionMs("", "10"))
+    }
+
+    @Test fun manualSelectionPrefersRealPositionWithoutTitleAndRecoversAfterSignalLoss() {
+        val timeline = ManualDanmuTimeline()
+        val unavailable = PlayerPlaybackSnapshot("", 0, 0, 0f, false)
+        assertNull(unavailable.clock)
+        assertNull(unavailable.copy(available = true, position = -1).clock)
+        timeline.sync(unavailable.clock, 10_000)
+        val playing = PlayerPlaybackSnapshot("", 80_000, 12_000, 2f, true)
+        assertEquals(82_000L, timeline.sync(playing.clock, 13_000).at(13_000))
+        assertNull(timeline.localClock)
+        timeline.adjust(VideoClock(0, 13_000, 1f))
+        assertEquals(86_000L, timeline.sync(null, 14_000).at(15_000))
+        val paused = playing.copy(position = 90_000, available = false, paused = true)
+        assertEquals(0f, paused.reportedSpeed)
+        assertNull(paused.copy(position = 0).clock)
+        assertEquals(90_000L, timeline.sync(paused.clock, 18_000).at(25_000))
+        assertNull(timeline.localClock)
+        assertEquals(90_000L, timeline.sync(null, 28_000).at(50_000))
+    }
+
+    @Test fun stateWithoutPositionCanPauseAndResumeManualTiming() {
+        val timeline = ManualDanmuTimeline()
+        timeline.sync(null, 1000, 1.5f)
+        assertEquals(3000L, timeline.sync(null, 3000, 0f).at(8000))
+        assertEquals(4500L, timeline.sync(null, 8000, 1.5f).at(9000))
+    }
+
+    @Test fun untitledSelectionSurvivesMissingSessionAndCanAdoptOnlyItsOwnPlayersFirstTitle() {
+        val tracker = OverlayMatchTracker()
+        val selected = EpisodeQuery("player", "")
+        val named = selected.copy(title = "第 1 集")
+        assertEquals(selected, tracker.select(selected, OverlaySample("player"), 1000))
+        assertEquals(selected, tracker.select(selected, OverlaySample("player", named), 2000))
+        assertEquals(named, tracker.select(selected, OverlaySample("player", named), 2350))
+        assertTrue(selected.adoptsTitle(named))
+        assertFalse(selected.adoptsTitle(named.copy(pkg = "other")))
+        assertFalse(named.adoptsTitle(named.copy(title = "第 2 集")))
+        assertNull(tracker.select(selected, OverlaySample("other"), 3000))
+        assertNull(tracker.select(null, OverlaySample("player"), 4000))
+    }
+
     @Test fun quarterSecondReportsDoNotResetScrollingAtEachPoll() {
         val timeline = PlaybackTimeline()
         for (elapsed in 0L..6000L step 250) {
@@ -356,7 +417,7 @@ class PlayerOverlayTest {
             assertEquals(listOf("错爱2 S01E01"), titles)
             assertEquals(listOf("POST /abc/api/v2/match Bearer abc", "GET /abc/api/v2/comment/77 Bearer abc", "format=json"), requests)
             assertEquals(listOf(1500L, 4000L), episode.comments.map { it.timeMs })
-            val manual = OverlayComments.loadEpisode(access, OverlayChoice(88, "手动选择的第8集"))
+            val manual = OverlayComments.load(access, "", OverlayChoice(88, "手动选择的第8集"))
             assertEquals("手动选择的第8集", manual.label)
             assertEquals(episode.comments, manual.comments)
             assertEquals(listOf("GET /abc/api/v2/comment/88 Bearer abc"), requests.drop(3))

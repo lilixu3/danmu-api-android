@@ -8,9 +8,32 @@ import android.os.Process
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import com.example.danmuapiapp.data.service.VideoShellInjectionConfigPublisher
+import com.example.danmuapiapp.data.service.RuntimeModePrefs
+import com.example.danmuapiapp.domain.model.RunMode
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal enum class OverlayMode { Whitelist, Blacklist }
+internal enum class OverlayWorkMode(val label: String) {
+    Normal("普通"), Root("Root"), Lsposed("LSPosed");
+
+    val usesSystemWindow get() = this != Lsposed
+}
+
+internal data class OverlayEnvironment(val runMode: RunMode, val lsposedActive: Boolean) {
+    val defaultMode get() = when {
+        lsposedActive -> OverlayWorkMode.Lsposed
+        runMode == RunMode.Root -> OverlayWorkMode.Root
+        else -> OverlayWorkMode.Normal
+    }
+
+    // Keep a deliberate choice across resumes, but follow a newly activated module or runtime change.
+    fun resolve(saved: OverlayWorkMode?, previousDefault: OverlayWorkMode?): OverlayWorkMode = when {
+        saved == null || previousDefault != defaultMode -> defaultMode
+        saved == OverlayWorkMode.Root && runMode != RunMode.Root -> defaultMode
+        saved == OverlayWorkMode.Lsposed && !lsposedActive -> defaultMode
+        else -> saved
+    }
+}
 
 internal data class OverlayConfig(
     val enabled: Boolean,
@@ -22,9 +45,9 @@ internal data class OverlayConfig(
     val canWatch get() = enabled && (mode == OverlayMode.Blacklist || packages.isNotEmpty())
     fun withList(list: Set<String>) = if (mode == OverlayMode.Whitelist) copy(packages = list) else copy(blocked = list)
     fun allows(packageName: String?): Boolean {
-        if (!enabled || packageName != FILMLY) return false
+        if (!enabled || packageName.isNullOrBlank() || packageName in nativeHosts) return false
         return if (mode == OverlayMode.Whitelist) packageName in packages
-            else packageName !in nativeHosts && packageName !in blocked
+            else packageName !in blocked
     }
 
     companion object {
@@ -86,24 +109,46 @@ internal data class OverlayButtonVisibility(
 
 internal object OverlayPreferences {
     const val LSPOSED_ENABLED_KEY = "lsposed_overlay_enabled"
+    private const val WORK_MODE_KEY = "overlay_work_mode"
+    private const val DEFAULT_MODE_KEY = "overlay_default_mode"
     const val FILMLY_CLOCK_ENABLED = "overlay_filmly_clock_enabled"
     const val REMOTE_KEY = "overlay_player_packages"
     const val HIDDEN_BUTTONS_KEY = "hidden_button_packages"
     const val BLACKLIST_BUTTON_KEY = "show_button_in_blacklist"
-    const val AUTOSTART_CONFIRMED_KEY = "overlay_autostart_confirmed"
     private val packagePattern = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""")
     fun validPackage(value: String) = packagePattern.matches(value)
     fun prefs(context: Context) = context.getSharedPreferences("player_danmu_overlay", Context.MODE_PRIVATE)
 
     fun isLsposedEnabled(context: Context) = prefs(context).getBoolean(LSPOSED_ENABLED_KEY, false)
 
-    fun setLsposedEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(LSPOSED_ENABLED_KEY, enabled).apply()
-        VideoShellInjectionConfigPublisher.publishOverlayAsync(context)
+    private fun SharedPreferences.mode(key: String): OverlayWorkMode? {
+        val name = getString(key, null)
+        return OverlayWorkMode.entries.firstOrNull { it.name == name }
     }
 
-    fun setAutoStartConfirmed(context: Context, confirmed: Boolean) {
-        prefs(context).edit().putBoolean(AUTOSTART_CONFIRMED_KEY, confirmed).apply()
+    fun workMode(context: Context): OverlayWorkMode = prefs(context).mode(WORK_MODE_KEY)
+        ?: if (isLsposedEnabled(context)) OverlayWorkMode.Lsposed
+        else OverlayEnvironment(RuntimeModePrefs.get(context), false).defaultMode
+
+    fun resolveMode(context: Context, environment: OverlayEnvironment): OverlayWorkMode = prefs(context).let {
+        environment.resolve(it.mode(WORK_MODE_KEY), it.mode(DEFAULT_MODE_KEY))
+    }
+
+    fun storeMode(context: Context, mode: OverlayWorkMode, environment: OverlayEnvironment) {
+        val preferences = prefs(context)
+        if (preferences.mode(WORK_MODE_KEY) == mode && preferences.mode(DEFAULT_MODE_KEY) == environment.defaultMode) return
+        preferences.edit().putString(WORK_MODE_KEY, mode.name)
+            .putString(DEFAULT_MODE_KEY, environment.defaultMode.name)
+            .remove("root_overlay_activation_pending").apply()
+        if (mode.usesSystemWindow) {
+            OverlayStatus.reconnectIfNeeded(context)
+        } else {
+            runCatching {
+                NotificationListenerService.requestUnbind(
+                    ComponentName(context, PlayerOverlayService::class.java)
+                )
+            }
+        }
     }
 
     fun read(context: Context) = prefs(context).let {
@@ -222,22 +267,19 @@ internal object OverlayPreferences {
 internal enum class OverlayPermission(val label: String) {
     Notifications("通知使用权"),
     Usage("使用情况访问权"),
-    Window("显示在其他应用上层"),
-    AutoStart("后台自启动")
+    Window("显示在其他应用上层")
 }
 
 internal data class OverlayPermissions(
     val notifications: Boolean,
     val usage: Boolean,
-    val window: Boolean,
-    val autoStartConfirmed: Boolean
+    val window: Boolean
 ) {
-    val ready get() = notifications && usage && window && autoStartConfirmed
+    val ready get() = notifications && usage && window
     val missing get() = buildList {
         if (!notifications) add(OverlayPermission.Notifications)
         if (!usage) add(OverlayPermission.Usage)
         if (!window) add(OverlayPermission.Window)
-        if (!autoStartConfirmed) add(OverlayPermission.AutoStart)
     }
 
     companion object {
@@ -249,8 +291,7 @@ internal data class OverlayPermissions(
             return OverlayPermissions(
                 listeners.split(':').any { ComponentName.unflattenFromString(it) == component },
                 ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED,
-                Settings.canDrawOverlays(context),
-                OverlayPreferences.prefs(context).getBoolean(OverlayPreferences.AUTOSTART_CONFIRMED_KEY, false)
+                Settings.canDrawOverlays(context)
             )
         }
     }
@@ -262,7 +303,8 @@ internal object OverlayStatus {
     val lastRateSync = MutableStateFlow<OverlayRateSync?>(null)
 
     fun reconnectIfNeeded(context: Context) {
-        if (connected.value || !OverlayPreferences.read(context).enabled || !OverlayPermissions.read(context).notifications) return
+        if (!OverlayPreferences.workMode(context).usesSystemWindow || connected.value ||
+            !OverlayPreferences.read(context).enabled || !OverlayPermissions.read(context).notifications) return
         runCatching { NotificationListenerService.requestRebind(ComponentName(context, PlayerOverlayService::class.java)) }
     }
 }
