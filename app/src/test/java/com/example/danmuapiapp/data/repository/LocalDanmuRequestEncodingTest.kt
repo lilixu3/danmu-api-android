@@ -1,6 +1,8 @@
 package com.example.danmuapiapp.data.repository
 
 import com.example.danmuapiapp.data.util.RuntimeApiUrls
+import com.example.danmuapiapp.domain.model.LocalDanmuType
+import com.example.danmuapiapp.domain.model.LocalDanmuUploadRequest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -22,6 +24,17 @@ class LocalDanmuRequestEncodingTest {
             )
             .build()
         assertTrue(body.contentLength() > 0)
+    }
+
+    @Test
+    fun `upload multipart always includes the required year`() {
+        fun fields(upload: LocalDanmuUploadRequest) = buildLocalDanmuUploadMultipart(
+            upload,
+            "<i></i>".toRequestBody("text/xml".toMediaType())
+        ).parts.mapNotNull { it.headers?.get("Content-Disposition") }
+
+        val upload = LocalDanmuUploadRequest("逐玉", 2026, LocalDanmuType.Tv, 1, 5, "E05.xml")
+        assertTrue(fields(upload).any { it.contains("name=\"year\"") })
     }
 
     @Test

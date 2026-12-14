@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.danmuapiapp.domain.model.LocalDanmuBatchItem
+import com.example.danmuapiapp.domain.model.LocalDanmuBatchStatus
 import com.example.danmuapiapp.domain.model.LocalDanmuType
 import com.example.danmuapiapp.ui.component.longPressDragSelection
 import com.example.danmuapiapp.ui.screen.tools.*
@@ -21,8 +22,10 @@ import com.example.danmuapiapp.ui.screen.tools.*
     onBack: () -> Unit, onToggleSelected: (Long) -> Unit, onRemove: (Long) -> Unit,
     onUpdateMetadata: (Long, String, Int?, LocalDanmuType, Int?, Int?) -> Unit,
     onRun: () -> Unit, onCancel: () -> Unit, onRetryFailed: () -> Unit, onDismissError: () -> Unit,
-    onSetType: (LocalDanmuType?) -> Unit, onSelectionChange: (Set<Long>) -> Unit) {
+    onSetType: (LocalDanmuType?) -> Unit, onSelectionChange: (Set<Long>) -> Unit,
+    onSetMissingYear: (Int) -> Unit) {
     var editing by remember { mutableStateOf<LocalDanmuBatchItem?>(null) }
+    var fillingYear by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     BackHandler { if (state.isRunning) onCancel() else onBack() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -40,6 +43,11 @@ import com.example.danmuapiapp.ui.screen.tools.*
             contentPadding = PaddingValues(14.dp, 10.dp, 14.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "import-help") { ToolHint("铅笔可订正；已导入默认跳过，重选将覆盖同集弹幕。") }
             if (!state.isRunning) item(key = "import-type") { ImportTypeActions(onSetType) }
+            if (!state.isRunning) item(key = "import-year") {
+                val missingYearCount = state.items.count { it.selected && it.year == null && it.canSelect && it.status != LocalDanmuBatchStatus.Skipped }
+                ToolButton("补全年份（$missingYearCount）", { fillingYear = true }, Modifier.fillMaxWidth(), outlined = true,
+                    enabled = missingYearCount > 0)
+            }
             items(state.items, key = { it.id }) { item ->
                 ImportSelectionRow(item, state.isRunning, { onToggleSelected(item.id) }, { editing = item }, { onRemove(item.id) })
             }
@@ -55,4 +63,9 @@ import com.example.danmuapiapp.ui.screen.tools.*
     editing?.let { item -> ImportMetadataDialog(item, { editing = null }) { title, year, type, season, episode ->
         onUpdateMetadata(item.id, title, year, type, season, episode); editing = null
     } }
+    if (fillingYear) ImportBatchYearDialog(
+        count = state.items.count { it.selected && it.year == null && it.canSelect && it.status != LocalDanmuBatchStatus.Skipped },
+        onDismiss = { fillingYear = false },
+        onConfirm = { year -> onSetMissingYear(year); fillingYear = false }
+    )
 }

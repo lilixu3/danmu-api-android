@@ -17,11 +17,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.util.Calendar
 import com.example.danmuapiapp.domain.model.LocalDanmuBatchItem
+import com.example.danmuapiapp.domain.model.LocalDanmuBatchStatus
 import com.example.danmuapiapp.domain.model.LocalDanmuType
+import com.example.danmuapiapp.ui.screen.localdanmu.canSelect
 
 @Composable internal fun DownloadImportDialog(vm: DownloadImportViewModel) {
     var editing by remember { mutableStateOf<LocalDanmuBatchItem?>(null) }
+    var fillingYear by remember { mutableStateOf(false) }
     if (vm.planning) AppDialog(onDismissRequest = {}, title = { ToolTitle("准备导入") },
         text = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); ToolHint("正在读取本地库，核对已导入的剧集…")
@@ -48,6 +52,11 @@ import com.example.danmuapiapp.domain.model.LocalDanmuType
                         ToolHint("铅笔可订正；已导入默认跳过，重选将覆盖同集弹幕。")
                     }
                     if (!batch.isRunning) item(key = "import-type") { ImportTypeActions(vm::setBatchType) }
+                    if (!batch.isRunning) item(key = "import-year") {
+                        val missingYearCount = batch.items.count { it.selected && it.year == null && it.canSelect && it.status != LocalDanmuBatchStatus.Skipped }
+                        ToolButton("补全年份（$missingYearCount）", { fillingYear = true }, Modifier.fillMaxWidth(), outlined = true,
+                            enabled = missingYearCount > 0)
+                    }
                     vm.error?.let { error -> item(key = "import-error") { ToolError(error) } }
                     itemsIndexed(vm.blocked, key = { index, _ -> "blocked-$index" }) { _, reason -> ToolError(reason) }
                     if (batch.items.isEmpty()) item(key = "empty") { ToolHint("没有可导入的文件，请检查下载文件是否仍然存在。") }
@@ -73,6 +82,11 @@ import com.example.danmuapiapp.domain.model.LocalDanmuType
     editing?.let { item -> ImportMetadataDialog(item, { editing = null }) { title, year, type, season, episode ->
         vm.edit(item.id, title, year, type, season, episode); editing = null
     } }
+    if (fillingYear) ImportBatchYearDialog(
+        count = vm.batch.items.count { it.selected && it.year == null && it.canSelect && it.status != LocalDanmuBatchStatus.Skipped },
+        onDismiss = { fillingYear = false },
+        onConfirm = { year -> vm.setMissingYearForSelected(year); fillingYear = false }
+    )
 }
 @Composable internal fun ImportTypeActions(onSetType: (LocalDanmuType?) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
@@ -103,5 +117,19 @@ import com.example.danmuapiapp.domain.model.LocalDanmuType
             }
             ToolHint(item.displayName)
         } }, confirmButton = { ToolButton("保存", { onSave(title, year.toIntOrNull(), type, season.toIntOrNull(), episode.toIntOrNull()) }) },
+        dismissButton = { TextButton(onDismiss) { Text("取消") } })
+}
+
+@Composable internal fun ImportBatchYearDialog(count: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+    var yearText by remember { mutableStateOf("") }
+    val year = yearText.toIntOrNull()
+    val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+    AppDialog(onDismissRequest = onDismiss, title = { ToolTitle("批量补全年份", size = 16) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolHint("将为所选的 $count 个缺年份条目填写年份，已有年份会保留。")
+            ToolInput(yearText, { yearText = it.filter(Char::isDigit).take(4) }, "年份", number = true)
+            if (year != null && year !in 1900..currentYear) ToolError("年份必须在 1900–$currentYear 年之间")
+        } },
+        confirmButton = { ToolButton("应用", { year?.let(onConfirm) }, enabled = year != null && year in 1900..currentYear) },
         dismissButton = { TextButton(onDismiss) { Text("取消") } })
 }

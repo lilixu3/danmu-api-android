@@ -35,7 +35,8 @@ class DanmuDownloadViewModel @Inject constructor(
     private val adminSessionRepository: AdminSessionRepository,
     private val httpClient: OkHttpClient,
     private val seriesRefresh: SeriesRefreshService,
-    private val localUploader: com.example.danmuapiapp.data.repository.LocalDanmuUploadService
+    private val localUploader: com.example.danmuapiapp.data.repository.LocalDanmuUploadService,
+    private val localDanmuRepository: com.example.danmuapiapp.domain.repository.LocalDanmuRepository
 ) : ViewModel() {
 
     val runtimeState = runtimeRepository.runtimeState
@@ -52,6 +53,14 @@ class DanmuDownloadViewModel @Inject constructor(
     private fun resolveApiBaseUrl(): String? =
         resolveDownloadApiBaseUrl(searchState.sourceBase, runtimeState.value.token)
 
+    private suspend fun resolveLocalEpisodeTitles(
+        episodes: List<DownloadEpisodeCandidate>
+    ): List<DownloadEpisodeCandidate> {
+        if (episodes.none { it.source == "local" || it.sourceUrl.startsWith("local:") }) return episodes
+        val resources = localDanmuRepository.refresh(force = true).getOrNull()?.resources ?: return episodes
+        return preserveLocalEpisodeFilenames(episodes, resources)
+    }
+
     private val rateLimitBypass = DownloadRateLimitBypass(
         httpClient = httpClient,
         adminSessionRepository = adminSessionRepository,
@@ -60,7 +69,8 @@ class DanmuDownloadViewModel @Inject constructor(
 
     private val taskInputRebuilder = DownloadTaskInputRebuilder(
         httpClient = httpClient,
-        apiBase = { resolveApiBaseUrl() }
+        apiBase = { resolveApiBaseUrl() },
+        resolveLocalEpisodeTitles = ::resolveLocalEpisodeTitles
     )
 
     private val runner = DownloadQueueRunner(
@@ -108,7 +118,8 @@ class DanmuDownloadViewModel @Inject constructor(
         state = searchState,
         episodeStore = episodeStore,
         messages = messages,
-        resolveApiBaseUrl = { resolveApiBaseUrl() }
+        resolveApiBaseUrl = { resolveApiBaseUrl() },
+        resolveLocalEpisodeTitles = ::resolveLocalEpisodeTitles
     )
 
     private val recordsController = DownloadRecordsController(

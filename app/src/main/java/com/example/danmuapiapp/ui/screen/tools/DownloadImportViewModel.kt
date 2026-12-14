@@ -89,6 +89,9 @@ internal class DownloadImportViewModel @Inject constructor(
     fun setBatchType(type: LocalDanmuType?) {
         if (!batch.isRunning) batch = batch.copy(items = applyImportType(batch.items, type))
     }
+    fun setMissingYearForSelected(year: Int) {
+        if (!batch.isRunning) batch = batch.copy(items = fillMissingSelectedYears(batch.items, year))
+    }
     fun edit(id: Long, title: String, year: Int?, type: LocalDanmuType, season: Int?, episode: Int?) {
         update(id) { it.copy(title = title, year = year, type = type, season = season,
             episode = if (type == LocalDanmuType.Movie) null else episode, status = LocalDanmuBatchStatus.Ready, message = "", selected = true) }

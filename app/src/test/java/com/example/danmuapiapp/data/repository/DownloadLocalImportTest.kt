@@ -40,7 +40,7 @@ class DownloadLocalImportTest {
         assertEquals(8, item.episode)
         assertTrue(item.canImport)
     }
-    @Test fun `missing year remains invalid instead of silently choosing current year`() {
+    @Test fun `missing year remains invalid until supplied`() {
         val item = requireNotNull(DownloadLocalImportPlanner.plan(record("某剧_E01_第1话.xml", episode = 1)).item)
         assertNull(item.year)
         assertFalse(item.canImport)
@@ -135,6 +135,13 @@ class DownloadLocalImportTest {
             }
         }
         assertEquals("Manual.xml", LocalDanmuMetadataResolver.resolve("Manual.xml.json").title)
+    }
+
+    @Test fun `unknown year cannot be matched to a local resource identity`() {
+        val input = record("某剧_E01.xml", episode = 1)
+        val item = requireNotNull(DownloadLocalImportPlanner.plan(input).item)
+        assertNull(DownloadLocalImportPlanner.key(input))
+        assertEquals("某剧", item.title)
     }
 
 }

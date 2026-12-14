@@ -6,6 +6,8 @@ import com.example.danmuapiapp.domain.model.DanmuDownloadTask
 import com.example.danmuapiapp.domain.model.DownloadQueueStatus
 import com.example.danmuapiapp.domain.repository.DanmuDownloadRepository
 
+internal const val LOCAL_DANMU_ORIGINAL_FILENAME_TEMPLATE = "{episodeTitle}.{ext}"
+
 /**
  * 剧集筛选与选中：来源过滤、批量选择、可见状态统计与“下载选中集”。
  */
@@ -130,7 +132,7 @@ internal class DownloadEpisodeSelectionController(
                 episodeNo = episode.episodeNumber,
                 source = episode.source,
                 format = state.selectedFormat,
-                fileNameTemplate = state.fileNameTemplate,
+                fileNameTemplate = if (episode.source == "local") LOCAL_DANMU_ORIGINAL_FILENAME_TEMPLATE else state.fileNameTemplate,
                 conflictPolicy = settings().policy(),
                 animeId = anime.animeId,
                 mediaType = com.example.danmuapiapp.domain.model.LocalDanmuType.fromDescription(anime.typeDescription)?.wire.orEmpty(),
@@ -231,7 +233,7 @@ internal class DownloadEpisodeSelectionController(
                 episodeNo = episode.episodeNumber,
                 source = episode.source,
                 format = state.selectedFormat,
-                fileNameTemplate = state.fileNameTemplate,
+                fileNameTemplate = if (episode.source == "local") LOCAL_DANMU_ORIGINAL_FILENAME_TEMPLATE else state.fileNameTemplate,
                 conflictPolicy = settings().policy(),
                 animeId = anime.animeId,
                 mediaType = com.example.danmuapiapp.domain.model.LocalDanmuType.fromDescription(anime.typeDescription)?.wire.orEmpty(),

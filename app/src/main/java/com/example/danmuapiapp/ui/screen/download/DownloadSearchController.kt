@@ -36,7 +36,8 @@ internal class DownloadSearchController(
     private val state: DownloadSearchUiState,
     private val episodeStore: DownloadEpisodeStateStore,
     private val messages: DownloadMessageState,
-    private val resolveApiBaseUrl: () -> String?
+    private val resolveApiBaseUrl: () -> String?,
+    private val resolveLocalEpisodeTitles: suspend (List<DownloadEpisodeCandidate>) -> List<DownloadEpisodeCandidate> = { it }
 ) {
     private var episodeLoadJob: Job? = null
 
@@ -210,16 +211,17 @@ internal class DownloadSearchController(
 
             result.fold(
                 onSuccess = { episodes ->
+                    val displayEpisodes = resolveLocalEpisodeTitles(episodes)
                     val initialStates = withContext(Dispatchers.Default) {
                         buildInitialEpisodeStates(
                             animeTitle = anime.title,
-                            episodes = episodes,
+                            episodes = displayEpisodes,
                             queueTasksSnapshot = queueTasks(),
                             recordsSnapshot = records(),
                             animeId = anime.animeId
                         )
                     }
-                    state.episodeCandidates = episodes
+                    state.episodeCandidates = displayEpisodes
                     state.selectedEpisodeIds = emptySet()
                     episodeStore.replaceAll(initialStates)
                 },

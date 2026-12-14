@@ -6,6 +6,7 @@ import com.example.danmuapiapp.domain.model.LocalDanmuBatchStatus
 import com.example.danmuapiapp.domain.model.LocalDanmuType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,7 +42,7 @@ class LocalDanmuBatchModelsTest {
     }
 
     @Test
-    fun `selected invalid metadata is not included in import count`() {
+    fun `missing year is invalid and excluded from import count`() {
         val state = LocalDanmuBatchState(items = listOf(
             item(1, "file:///E1.xml", 1),
             item(2, "file:///E2.xml", 2, year = null)
@@ -114,7 +115,7 @@ class LocalDanmuBatchModelsTest {
     }
 
     @Test
-    fun `caps importable items and validates metadata`() {
+    fun `missing year blocks import`() {
         val valid = item(1, "file:///a/E01.xml", 1)
         val missingYear = item(2, "file:///a/E02.xml", 2, year = null)
         val skipped = item(3, "file:///a/E03.xml", 3)
@@ -126,5 +127,21 @@ class LocalDanmuBatchModelsTest {
         assertFalse(missingYear.canImport)
         assertFalse(skipped.canImport)
         assertEquals(1, state.pendingCount)
+    }
+
+    @Test
+    fun `fills year only for selected entries that are missing one`() {
+        val selectedMissing = item(1, "file:///a/E01.xml", 1, year = null)
+        val unselectedMissing = item(2, "file:///a/E02.xml", 2, year = null).copy(selected = false)
+        val detectedYear = item(3, "file:///a/E03.xml", 3, year = 2020)
+        val skippedMissing = item(4, "file:///a/E04.xml", 4, year = null)
+            .copy(status = LocalDanmuBatchStatus.Skipped)
+
+        val result = fillMissingSelectedYears(listOf(selectedMissing, unselectedMissing, detectedYear, skippedMissing), 2018)
+
+        assertEquals(2018, result[0].year)
+        assertNull(result[1].year)
+        assertEquals(2020, result[2].year)
+        assertNull(result[3].year)
     }
 }

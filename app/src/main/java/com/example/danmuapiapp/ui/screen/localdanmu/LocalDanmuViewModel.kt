@@ -258,6 +258,8 @@ class LocalDanmuViewModel @Inject constructor(
 
     fun setBatchType(type: LocalDanmuType?) = batchImport.setBatchType(type)
 
+    fun setMissingYearForSelected(year: Int) = batchImport.setMissingYearForSelected(year)
+
     fun updateBatchItemMetadata(
         id: Long,
         title: String,

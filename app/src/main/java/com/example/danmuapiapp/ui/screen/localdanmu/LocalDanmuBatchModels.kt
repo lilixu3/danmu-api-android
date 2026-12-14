@@ -22,6 +22,13 @@ internal fun applyImportType(items: List<LocalDanmuBatchItem>, type: LocalDanmuT
     }
 }
 
+internal fun fillMissingSelectedYears(items: List<LocalDanmuBatchItem>, year: Int): List<LocalDanmuBatchItem> =
+    items.map { item ->
+        if (item.selected && item.year == null && item.canSelect && item.status != LocalDanmuBatchStatus.Skipped) {
+            item.copy(year = year, status = LocalDanmuBatchStatus.Ready)
+        } else item
+    }
+
 data class LocalDanmuBatchState(
     val visible: Boolean = false,
     val items: List<LocalDanmuBatchItem> = emptyList(),

@@ -63,6 +63,14 @@ class LocalDanmuResourceKeyTest {
     }
 
     @Test
+    fun `missing year is rejected for upload`() {
+        assertEquals(
+            "年份为必填项",
+            LocalDanmuResourceKey.validateUpload("逐玉", null, LocalDanmuType.Tv, 1, 5, 2026)
+        )
+    }
+
+    @Test
     fun `normalizes invalid key characters and case`() {
         assertEquals(
             "a b c d ",

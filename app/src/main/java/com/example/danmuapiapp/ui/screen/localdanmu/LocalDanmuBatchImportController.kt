@@ -141,6 +141,11 @@ internal class LocalDanmuBatchImportController(
         uiState.update { it.copy(batch = it.batch.copy(items = applyImportType(it.batch.items, type))) }
     }
 
+    fun setMissingYearForSelected(year: Int) {
+        if (uiState.value.batch.isRunning) return
+        uiState.update { it.copy(batch = it.batch.copy(items = fillMissingSelectedYears(it.batch.items, year))) }
+    }
+
     fun updateBatchItemMetadata(
         id: Long,
         title: String,
@@ -220,11 +225,10 @@ internal class LocalDanmuBatchImportController(
                 updateBatchItem(item.id) {
                     it.copy(status = LocalDanmuBatchStatus.Uploading, progress = 0f, message = "")
                 }
-                val year = item.year ?: continue
                 uploadPreparedFile(
                     sourceUri = item.sourceUri,
                     displayName = item.displayName,
-                    year = year,
+                    year = requireNotNull(item.year),
                     type = item.type,
                     season = item.season,
                     episode = item.episode,

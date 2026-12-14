@@ -2,6 +2,9 @@ package com.example.danmuapiapp.ui.screen.download
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.example.danmuapiapp.domain.model.LocalDanmuResource
+import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
+import com.example.danmuapiapp.domain.model.renderDownloadFileName
 
 class DanmuDownloadParsingTest {
 
@@ -64,6 +67,45 @@ class DanmuDownloadParsingTest {
         )
 
         assertEquals("https://example.com/episode/2", episodes.single().sourceUrl)
+    }
+
+    @Test
+    fun `local episode keeps response title until its resource filename is resolved`() {
+        val episodes = parseEpisodeCandidates(
+            """{"episodes":[{"id":9,"number":1,"episodeTitle":"第1集","source":"local","filename":"更衣人偶坠入爱河-合并.ass","url":"local:resource-key"}]}"""
+        )
+
+        assertEquals("第1集", episodes.single().title)
+        assertEquals("local", episodes.single().source)
+    }
+
+    @Test
+    fun `non-local episode keeps API title when filename is present`() {
+        val episodes = parseEpisodeCandidates(
+            """{"episodes":[{"id":9,"number":1,"episodeTitle":"正式集名","source":"bilibili","filename":"raw.ass"}]}"""
+        )
+
+        assertEquals("正式集名", episodes.single().title)
+    }
+
+    @Test
+    fun `local episode resolves source filename from local library`() {
+        val episode = parseEpisodeCandidates(
+            """{"episodes":[{"id":9,"number":1,"episodeTitle":"第1集","source":"local","url":"local:resource-key"}]}"""
+        )
+        val enriched = preserveLocalEpisodeFilenames(
+            episode,
+            listOf(LocalDanmuResource("resource-key", title = "更衣人偶坠入爱河", year = 2016,
+                type = "tv", season = 1, episode = 1, filename = "更衣人偶坠入爱河-合并.ass"))
+        )
+
+        assertEquals("更衣人偶坠入爱河-合并", enriched.single().title)
+        assertEquals(
+            "更衣人偶坠入爱河-合并.ass",
+            renderDownloadFileName(LOCAL_DANMU_ORIGINAL_FILENAME_TEMPLATE, DanmuDownloadFormat.Ass,
+                animeTitle = "更衣人偶坠入爱河", episodeTitle = enriched.single().title,
+                episodeNo = 1, episodeId = 9, source = "local")
+        )
     }
 
     @Test

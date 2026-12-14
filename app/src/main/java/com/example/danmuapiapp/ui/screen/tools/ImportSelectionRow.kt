@@ -29,7 +29,7 @@ import com.example.danmuapiapp.ui.screen.localdanmu.canSelect
             if (onRemove != null) ToolIcon(Icons.Outlined.Close, "移除 ${item.displayName}", onRemove, enabled = !running, size = 40)
         }) {
         ToolTitle("${item.episodeLabel} · ${item.title}", size = 13)
-        ToolHint("${item.year ?: "年份待订正"} · ${item.type.label} · ${item.displayName}", maxLines = 1)
+        ToolHint("${item.year ?: "年份待补"} · ${item.type.label} · ${item.displayName}", maxLines = 1)
         val hint = item.validationError ?: item.message.ifBlank { item.importedLabel.orEmpty() }
         if (hint.isNotBlank()) Text(hint, fontSize = 11.sp,
             color = if (item.validationError != null || item.status == LocalDanmuBatchStatus.Failed)

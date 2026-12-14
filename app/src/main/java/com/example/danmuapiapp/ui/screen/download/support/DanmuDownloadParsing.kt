@@ -3,6 +3,7 @@ package com.example.danmuapiapp.ui.screen.download
 import com.example.danmuapiapp.domain.model.DanmuDownloadTask
 import com.example.danmuapiapp.domain.model.DownloadQueueStatus
 import com.example.danmuapiapp.domain.model.DownloadRecordStatus
+import com.example.danmuapiapp.domain.model.LocalDanmuResource
 import com.example.danmuapiapp.domain.model.canonicalSourceKey
 import com.example.danmuapiapp.domain.model.extractSourceFromAnimeTitle
 import java.net.URLEncoder
@@ -75,6 +76,7 @@ private fun <K> readNumberedEpisodes(
             val id = readLong(item, "episodeId", "id", "cid")
             if (id <= 0) continue
             val number = readInt(item, "episodeNumber", "number", "sort", "index").takeIf { it > 0 } ?: (index + 1)
+            val source = readString(item, "source")
             val title = readString(item, "episodeTitle", "title", "name")
             val sourceUrl = readString(item, "url", "sourceUrl")
             val unavailable = when {
@@ -82,7 +84,7 @@ private fun <K> readNumberedEpisodes(
                 sourceUrl.startsWith("hongguo:v1:") -> sourceUrl.substringBefore('#').split(':').getOrNull(3) == "__unresolved__"
                 else -> title.startsWith("【hongguo】") && title.endsWith("（视频ID待解析）")
             }
-            add(DownloadEpisodeCandidate(id, number, title, readString(item, "source"),
+            add(DownloadEpisodeCandidate(id, number, title, source,
                 sourceUrl = sourceUrl, unavailable = unavailable) to titleEpisodeNumber(title))
         }
     }
@@ -113,6 +115,20 @@ internal fun parseEpisodeCandidates(raw: String, fallbackSource: String = ""): L
             source = if (tag != "unknown") tag else episode.source.ifBlank { fallbackSource.ifBlank { "unknown" } }
         )
     }
+
+internal fun preserveLocalEpisodeFilenames(
+    episodes: List<DownloadEpisodeCandidate>,
+    resources: List<LocalDanmuResource>
+): List<DownloadEpisodeCandidate> {
+    val filenames = resources.associateBy { it.resourceKey }
+    return episodes.map { episode ->
+        if (canonicalSourceKey(episode.source) != "local" && !episode.sourceUrl.startsWith("local:")) return@map episode
+        val key = episode.sourceUrl.removePrefix("local:").substringBefore('#')
+        val filename = filenames[key]?.filename.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+        val title = filename.substringBeforeLast('.', missingDelimiterValue = filename).trim()
+        if (title.isBlank()) episode else episode.copy(title = title)
+    }
+}
 
 // Old queue/history entries can contain a filtered list position alongside the actual title.
 internal class SavedEpisodeLookup(episodes: List<DownloadEpisodeCandidate>) {

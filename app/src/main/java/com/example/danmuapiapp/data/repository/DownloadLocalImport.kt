@@ -67,7 +67,7 @@ internal object DownloadLocalImportPlanner {
             title = metadata.title, year = metadata.year, type = LocalDanmuType.fromWire(metadata.type) ?: LocalDanmuType.Unknown,
             season = metadata.season ?: 1, episode = metadata.episode, confidence = metadata.confidence,
             importedLabel = hit?.let { "已导入本地弹幕" }, selected = hit == null,
-            message = if (metadata.year == null) "未识别年份，点此订正" else ""))
+            message = if (metadata.year == null) "未识别年份，补全年份后才能导入" else ""))
     }
 }
 

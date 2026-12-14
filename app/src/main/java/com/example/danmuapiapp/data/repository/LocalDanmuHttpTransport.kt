@@ -232,17 +232,7 @@ internal class LocalDanmuHttpTransport(
             delegate = fileBody,
             onProgress = onProgress
         )
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("file", sanitizeMultipartFilename(upload.filename), body)
-            .addFormDataPart("title", upload.title.trim())
-            .addFormDataPart("year", upload.year.toString())
-            .addFormDataPart("type", upload.type.wire)
-            .apply {
-                upload.season?.let { addFormDataPart("season", it.toString()) }
-                upload.episode?.let { addFormDataPart("episode", it.toString()) }
-            }
-            .build()
+        val multipart = buildLocalDanmuUploadMultipart(upload, body)
         val request = Request.Builder()
             .url(buildUrl(access, tokenPath, listOf("api", "v2", "local-danmu", "upload")))
             .applyRuntimeApiAuth(access)
@@ -359,14 +349,6 @@ internal class LocalDanmuHttpTransport(
         }
     }
 
-    fun sanitizeMultipartFilename(raw: String): String {
-        val cleaned = raw
-            .replace(Regex("[\\r\\n\\u0000]"), "")
-            .trim()
-            .take(200)
-        return cleaned.ifBlank { "danmu.txt" }
-    }
-
     fun decodeObject(raw: String, context: String): JSONObject {
         if (raw.isBlank()) {
             throw LocalDanmuApiException(
@@ -437,6 +419,26 @@ internal class LocalDanmuHttpTransport(
             }
         }
     }
+}
+
+internal fun buildLocalDanmuUploadMultipart(
+    upload: LocalDanmuUploadRequest,
+    fileBody: RequestBody
+): MultipartBody = MultipartBody.Builder()
+    .setType(MultipartBody.FORM)
+    .addFormDataPart("file", sanitizeLocalDanmuMultipartFilename(upload.filename), fileBody)
+    .addFormDataPart("title", upload.title.trim())
+    .addFormDataPart("year", upload.year.toString())
+    .addFormDataPart("type", upload.type.wire)
+    .apply {
+        upload.season?.let { addFormDataPart("season", it.toString()) }
+        upload.episode?.let { addFormDataPart("episode", it.toString()) }
+    }
+    .build()
+
+private fun sanitizeLocalDanmuMultipartFilename(raw: String): String {
+    val cleaned = raw.replace(Regex("[\\r\\n\\u0000]"), "").trim().take(200)
+    return cleaned.ifBlank { "danmu.txt" }
 }
 
 /**

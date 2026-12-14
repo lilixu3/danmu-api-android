@@ -16,7 +16,8 @@ import okhttp3.OkHttpClient
  */
 internal class DownloadTaskInputRebuilder(
     private val httpClient: OkHttpClient,
-    private val apiBase: () -> String?
+    private val apiBase: () -> String?,
+    private val resolveLocalEpisodeTitles: suspend (List<DownloadEpisodeCandidate>) -> List<DownloadEpisodeCandidate> = { it }
 ) {
 
     private fun requestGet(url: String): Result<Pair<Int, String>> {
@@ -37,7 +38,7 @@ internal class DownloadTaskInputRebuilder(
                     episodeNo = task.episodeNo,
                     source = task.source,
                     format = DanmuDownloadFormat.fromValue(task.format),
-                    fileNameTemplate = task.fileNameTemplate,
+                    fileNameTemplate = if (canonicalSourceKey(task.source) == "local") LOCAL_DANMU_ORIGINAL_FILENAME_TEMPLATE else task.fileNameTemplate,
                     conflictPolicy = DownloadConflictPolicy.fromKey(task.conflictPolicy),
                     animeId = task.animeId,
                     mediaType = task.mediaType,
@@ -83,20 +84,22 @@ internal class DownloadTaskInputRebuilder(
                 val bangumiResp = withContext(Dispatchers.IO) { requestGet(bangumiUrl) }.getOrElse { continue }
                 val bangumiCode = bangumiResp.first
                 if (bangumiCode !in 200..299) continue
-                val episodes = parseEpisodeCandidates(
+                val parsedEpisodes = parseEpisodeCandidates(
                     bangumiResp.second,
                     fallbackSource = extractSourceFromAnimeTitle(candidate.title)
                 )
+                val episodes = resolveLocalEpisodeTitles(parsedEpisodes)
                 val matchedEpisode = pickEpisodeForTask(task, episodes) ?: continue
                 return@runCatching DanmuDownloadInput(
                     apiBaseUrl = apiBase,
                     animeTitle = candidate.title.ifBlank { task.animeTitle },
-                    episodeTitle = matchedEpisode.title.ifBlank { task.episodeTitle },
+                    episodeTitle = if (canonicalSourceKey(matchedEpisode.source) == "local") task.episodeTitle.ifBlank { matchedEpisode.title }
+                        else matchedEpisode.title.ifBlank { task.episodeTitle },
                     episodeId = matchedEpisode.episodeId,
                     episodeNo = matchedEpisode.episodeNumber.takeIf { it > 0 } ?: task.episodeNo,
                     source = matchedEpisode.source.ifBlank { task.source },
                     format = DanmuDownloadFormat.fromValue(task.format),
-                    fileNameTemplate = task.fileNameTemplate,
+                    fileNameTemplate = if (canonicalSourceKey(matchedEpisode.source) == "local") LOCAL_DANMU_ORIGINAL_FILENAME_TEMPLATE else task.fileNameTemplate,
                     conflictPolicy = DownloadConflictPolicy.fromKey(task.conflictPolicy),
                     animeId = candidate.animeId,
                     mediaType = com.example.danmuapiapp.domain.model.LocalDanmuType.fromDescription(candidate.typeDescription)?.wire ?: task.mediaType

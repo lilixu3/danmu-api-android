@@ -169,7 +169,8 @@ fun LocalDanmuScreen(
     if (state.batch.visible) {
         LocalDanmuBatchPanel(state.batch, state.errorMessage, viewModel::closeBatch, viewModel::toggleBatchSelected,
             viewModel::removeBatchItem, viewModel::updateBatchItemMetadata, viewModel::runBatchImport,
-            viewModel::cancelBatchImport, viewModel::retryFailedBatch, viewModel::dismissError, viewModel::setBatchType, viewModel::selectBatchItems)
+            viewModel::cancelBatchImport, viewModel::retryFailedBatch, viewModel::dismissError, viewModel::setBatchType, viewModel::selectBatchItems,
+            viewModel::setMissingYearForSelected)
         return
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
@@ -258,7 +259,7 @@ private fun LocalDanmuDialogHost(state: LocalDanmuUiState, showAdminPrompt: Bool
             title = { ToolTitle(resource.filename.ifBlank { resource.episodeLabel }, size = 15) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(resource.title, resource.typeLabel, resource.year.toString(), "第${resource.season}季", resource.episodeLabel)
+                    listOf(resource.title, resource.typeLabel, resource.year.takeIf { it > 0 }?.toString() ?: "未知年份", "第${resource.season}季", resource.episodeLabel)
                         .forEach { label -> ToolChip(label, onClick = {}) }
                 }
                 ToolHint("弹幕 ${resource.count} 条 · 格式 ${resource.format.ifBlank { "未知" }} · ${formatByteSize(resource.sizeBytes)}")
