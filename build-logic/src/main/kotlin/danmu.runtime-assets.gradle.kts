@@ -447,8 +447,17 @@ tasks.register<Exec>("testBundledCoreRuntimeDependencies") {
 
 val embeddedNodeVersion = Properties().apply {
     nativeRuntimeSourcesFile.inputStream().use { load(it) }
-}.getProperty("node.version")?.trim()?.takeIf { it.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+")) }
-    ?: throw GradleException("原生运行时来源清单缺少合法的 node.version")
+}.run {
+    val base = getProperty("node.version")?.trim()?.takeIf { it.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+")) }
+        ?: throw GradleException("原生运行时来源清单缺少合法的 node.version")
+    // node --version 会带上 alpha 等预发布标识。旧清单仅提供基础版本。
+    val upstream = getProperty("source.upstream.tag")?.trim()?.removePrefix("v")
+    when {
+        upstream.isNullOrEmpty() || upstream == base -> base
+        upstream.startsWith("$base-") -> upstream
+        else -> throw GradleException("原生运行时来源清单中的 source.upstream.tag 与 node.version 不一致")
+    }
+}
 val targetNodeExecutable = (findProperty("targetNodeExecutable") as? String)
     ?.trim()
     ?.takeIf { it.isNotBlank() }

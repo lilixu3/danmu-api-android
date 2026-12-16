@@ -1,5 +1,4 @@
 #include <jni.h>
-#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
@@ -9,12 +8,8 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_example_danmuapiapp_NodeBridge_getNodeVersion(
         JNIEnv *env,
         jobject /* this */) {
-    // 编译期常量，来自 node.h，与实际打包的 libnode.so 版本一致。
-    const std::string version =
-            std::to_string(NODE_MAJOR_VERSION) + "." +
-            std::to_string(NODE_MINOR_VERSION) + "." +
-            std::to_string(NODE_PATCH_VERSION);
-    return env->NewStringUTF(version.c_str());
+    // 使用同包头文件的完整版本，保留 alpha 等预发布标识。
+    return env->NewStringUTF(NODE_VERSION_STRING);
 }
 
 extern "C" JNIEXPORT jint JNICALL
