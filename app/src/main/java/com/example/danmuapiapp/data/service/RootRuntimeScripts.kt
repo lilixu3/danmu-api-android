@@ -234,7 +234,7 @@ internal object RootRuntimeScripts {
     ): String {
         val normalizedPaths = managedPaths.map(::normalizeRuntimeAssetPath).distinct()
         require("main.js" in normalizedPaths) { "managedPaths 必须包含 main.js" }
-        val managedPathList = normalizedPaths.joinToString(" ") { shellQuote(it) }
+        val managedPathList = normalizedPaths.joinToString(" ") { shellQuote("./$it") }
         return """
             SRC=${shellQuote(srcProjectPath)}
             DST=${shellQuote(dstProjectPath)}
@@ -242,11 +242,33 @@ internal object RootRuntimeScripts {
 
             # app-runtime-assets.json 是唯一文件清单。只同步清单内文件，保留 Root 的
             # config、core、node_modules 与 .cache，并支持 server/ 等嵌套目录。
-            for REL in $managedPathList; do
+            set -- $managedPathList
+            if [ -f "${'$'}SRC/.app_version" ]; then set -- "${'$'}@" ./.app_version; fi
+
+            # 同版本测试包也可能改过脚本。按相同顺序比较两端实际内容，
+            # 文件不全、工具不可用或任一命令失败时回退到逐文件同步。
+            ALL_PRESENT=1
+            for REL in "${'$'}@"; do
+              [ -f "${'$'}SRC/${'$'}REL" ] || exit 2
+              # mv 遇到同名目录会把临时文件移入目录，不能当作同步成功。
+              [ ! -d "${'$'}DST/${'$'}REL" ] || exit 2
+              if [ ! -f "${'$'}DST/${'$'}REL" ] || [ -L "${'$'}DST/${'$'}REL" ]; then ALL_PRESENT=0; fi
+            done
+            if [ "${'$'}ALL_PRESENT" = 1 ] &&
+               SRC_SUMS=${'$'}(cd "${'$'}SRC" && sha256sum "${'$'}@" 2>/dev/null) &&
+               [ -n "${'$'}SRC_SUMS" ] &&
+               DST_SUMS=${'$'}(cd "${'$'}DST" && sha256sum "${'$'}@" 2>/dev/null) &&
+               [ "${'$'}SRC_SUMS" = "${'$'}DST_SUMS" ]; then
+              exit 0
+            fi
+
+            for REL in "${'$'}@"; do
               FILE="${'$'}SRC/${'$'}REL"
-              [ -f "${'$'}FILE" ] || exit 2
+              if [ -f "${'$'}DST/${'$'}REL" ] && [ ! -L "${'$'}DST/${'$'}REL" ] && cmp -s "${'$'}FILE" "${'$'}DST/${'$'}REL"; then
+                continue
+              fi
               REL_DIR="${'$'}{REL%/*}"
-              if [ "${'$'}REL_DIR" != "${'$'}REL" ]; then mkdir -p "${'$'}DST/${'$'}REL_DIR" || exit 2; fi
+              [ -d "${'$'}DST/${'$'}REL_DIR" ] || mkdir -p "${'$'}DST/${'$'}REL_DIR" || exit 2
               TMP="${'$'}DST/${'$'}REL.tmp-${'$'}$"
               rm -f "${'$'}TMP" 2>/dev/null || true
               if ! cp -f "${'$'}FILE" "${'$'}TMP" 2>/dev/null; then
@@ -256,10 +278,6 @@ internal object RootRuntimeScripts {
               mv -f "${'$'}TMP" "${'$'}DST/${'$'}REL" || exit 5
             done
 
-            if [ -f "${'$'}SRC/.app_version" ]; then
-              cp -f "${'$'}SRC/.app_version" "${'$'}DST/.app_version" 2>/dev/null || \
-                cat "${'$'}SRC/.app_version" > "${'$'}DST/.app_version" || exit 5
-            fi
             test -f "${'$'}DST/main.js" || exit 6
         """.trimIndent()
     }
@@ -295,11 +313,14 @@ internal object RootRuntimeScripts {
                 [ -d "${'$'}DST" ] || exit 0
                 mkdir -p "${'$'}DST/config" "${'$'}DST/logs" 2>/dev/null || true
 
-                # 热启动只修正 manifest 管理的文件和配置/日志目录。
-                for REL in $managedPathList; do
-                  [ -f "${'$'}DST/${'$'}REL" ] && chmod 0644 "${'$'}DST/${'$'}REL" 2>/dev/null || true
+                # 批量修正托管文件权限。个别文件不可用时仍尝试修正其余文件。
+                set --
+                for REL in $managedPathList .app_version; do
+                  if [ -f "${'$'}DST/${'$'}REL" ]; then set -- "${'$'}@" "${'$'}DST/${'$'}REL"; fi
                 done
-                [ -f "${'$'}DST/.app_version" ] && chmod 0644 "${'$'}DST/.app_version" 2>/dev/null || true
+                if [ "${'$'}#" -gt 0 ] && ! chmod 0644 "${'$'}@" 2>/dev/null; then
+                  for MANAGED in "${'$'}@"; do chmod 0644 "${'$'}MANAGED" 2>/dev/null || true; done
+                fi
 
                 $commonTail
             """.trimIndent()
@@ -315,11 +336,23 @@ internal object RootRuntimeScripts {
             CORE=${shellQuote("$rootProjectPath/danmu_api_$variantKey")}
             REQUIREMENTS="${'$'}CORE/${NodeProjectManager.CORE_RUNTIME_REQUIREMENTS_FILE}"
             [ -f "${'$'}REQUIREMENTS" ] || exit 0
+            # 普通名称和 @scope/name 按段校验，避免每个依赖都启动 tr 和 grep。
+            valid_part() {
+              case "${'$'}1" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+              return 0
+            }
+            valid_dependency() {
+              case "${'$'}1" in
+                @*/*) SCOPE="${'$'}{1%%/*}"; valid_part "${'$'}{SCOPE#@}" && valid_part "${'$'}{1#*/}" ;;
+                *) valid_part "${'$'}1" ;;
+              esac
+            }
+            CR=${'$'}(printf '\r')
             MISSING=0
             while IFS= read -r DEP || [ -n "${'$'}DEP" ]; do
-              DEP="${'$'}(printf '%s' "${'$'}DEP" | tr -d '\r')"
+              case "${'$'}DEP" in *"${'$'}CR"*) DEP=${'$'}(printf '%s' "${'$'}DEP" | tr -d '\r') || exit 2 ;; esac
               [ -n "${'$'}DEP" ] || continue
-              if ! printf '%s' "${'$'}DEP" | grep -Eq '^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+${'$'}'; then
+              if ! valid_dependency "${'$'}DEP"; then
                 printf '%s\n' '__invalid_dependency_name__'
                 MISSING=1
                 continue
