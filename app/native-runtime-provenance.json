@@ -619,7 +619,7 @@
   },
   "validation": {
     "runtime": "27.0.0-4",
-    "state": "runtimeAndJniVerified",
+    "state": "releaseApksVerified",
     "sdkBuildRun": 49743421116,
     "runtimeArchive": {
       "bytes": 80808149,
@@ -669,7 +669,7 @@
       ]
     },
     "notes": [
-      "APK packaging, signing and installed App tests are pending."
+      "Release packages were verified without installing the app. See appReleaseValidation27_0_0_4 for test coverage and limitations."
     ],
     "gradleChecks": {
       "result": "passed",
@@ -679,8 +679,77 @@
         "verifyEmbeddedNodeCompatibility",
         "checkRefactorGuardrails",
         "checkNodeRuntimeScripts",
-        "testAppOutboundBridge"
+        "testAppOutboundBridge",
+        "verifyAll",
+        "releaseCheck"
       ]
     }
+  },
+  "appReleaseValidation27_0_0_4": {
+    "versionName": "1.0.5.121",
+    "versionCode": 219,
+    "verifiedAt": "2026-12-16T14:22:42Z",
+    "result": "verifyAll and releaseCheck passed with all three ABIs",
+    "androidUnitTests": {
+      "app": {
+        "suites": 224,
+        "tests": 1176,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "core/model": {
+        "suites": 18,
+        "tests": 82,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "ui/designsystem": {
+        "suites": 6,
+        "tests": 22,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "feature/records": {
+        "suites": 1,
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "embeddedNodeTests": 240,
+    "embeddedNodeVersion": "27.0.0-alpha.0.3.0",
+    "signature": "All three APKs use project certificate SHA-256 ae053276d05dbeb4b4f1f3ec2698d81fa2655ca2eef07aef87c5a5ccd5f96cd0.",
+    "runtimeAssetsVerifiedPerApk": 29,
+    "envTemplateVerified": true,
+    "apks": {
+      "arm64-v8a": {
+        "file": "app-1.0.5.121-219-arm64-v8a.apk",
+        "bytes": 40687846,
+        "sha256": "a0abb62e63ba8d6c68d1f9ded8331511b8eb2396b3830e8676ef23b8fcb32aad",
+        "zipAlignment": "passed",
+        "compatibilityLimits": []
+      },
+      "armeabi-v7a": {
+        "file": "app-1.0.5.121-219-armeabi-v7a.apk",
+        "bytes": 39843294,
+        "sha256": "496b28a7f05500c6d92b151f220765b7b11ac9bf92c2f5031154da748930523f",
+        "zipAlignment": "passed",
+        "compatibilityLimits": []
+      },
+      "x86_64": {
+        "file": "app-1.0.5.121-219-x86_64.apk",
+        "bytes": 42807948,
+        "sha256": "9d26121bcec4065f95e3e5bbdafa75274f8dc771963a2e151bbd8ffb989e1af7",
+        "zipAlignment": "passed",
+        "compatibilityLimits": [
+          "Pinned static x86_64 frpc supports 4 KB kernels; experimental x86_64 16 KB page-size emulation is not supported."
+        ]
+      }
+    },
+    "deviceValidation": "ARM64 Android ART harness loaded the packaged JNI bridge and Node.js. Three isolated startup cycles used a test worker and loopback health checks, including script repair. No installed-app, privileged Root or external player tests were performed."
   }
 }
