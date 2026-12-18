@@ -34,7 +34,7 @@ object NodeBridge {
 
     /**
      * 内嵌 Node 运行时版本（编译期常量，来自 node.h）。
-     * 包含上游预发布标识，如 "27.0.0-alpha.0.3.0"。运行时库加载失败时返回 null。
+     * 包含上游预发布标识。运行时库加载失败时返回 null。
      */
     fun nodeVersionOrNull(): String? = runCatching { getNodeVersion() }.getOrNull()
 
