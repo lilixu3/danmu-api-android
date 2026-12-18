@@ -26,7 +26,7 @@ internal fun AssExportSettingsDialog(onDismiss: () -> Unit, vm: DownloadSettings
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         if (original == null) vm.readAssSettings().onSuccess { env ->
-            values = ArrayList(AssExportField.entries.map { env[it.name]?.takeIf(String::isNotBlank) ?: it.default })
+            values = ArrayList(AssExportField.entries.map { it.readValue(env) })
             original = ArrayList(values)
         }.onFailure { error = it.message ?: "读取核心配置失败" }
     }
@@ -38,6 +38,22 @@ internal fun AssExportSettingsDialog(onDismiss: () -> Unit, vm: DownloadSettings
                 if (original != null) AssExportField.entries.forEachIndexed { index, field ->
                     val value = values[index]
                     val valid = field.accepts(value)
+                    if (field == AssExportField.ASS_RESOLUTION) {
+                        Text(field.label, style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            assResolutions.forEach { resolution ->
+                                FilterChip(selected = value == resolution, enabled = !saving,
+                                    onClick = { values = ArrayList(values).apply { set(index, resolution) } },
+                                    label = { Text(if (resolution == "4k") "4K" else resolution) })
+                            }
+                        }
+                        Text(if (valid) "字号、描边、间距和留白按 1080p 设置，导出时随分辨率等比缩放。"
+                            else "当前分辨率不受支持，请重新选择。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                        return@forEachIndexed
+                    }
                     OutlinedTextField(value = value, onValueChange = {
                         values = ArrayList(values).apply { set(index, it) }
                     }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving,

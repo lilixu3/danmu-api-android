@@ -35,7 +35,7 @@ test('ASS exports release shared chunks, keep the event loop responsive and stop
       shared.delete();
       const surviving = original.$danmakus.length;
       original.delete();
-      return [isMainThread, surviving, db.$danmakus.length, envs.assFontSize];
+      return [isMainThread, surviving, db.$danmakus.length, envs];
     }
     export function convertDanAny(danmuData, format, envs) {
       if (format === 'ass') return convertAss(danmuData, envs);
@@ -64,5 +64,6 @@ test('ASS exports release shared chunks, keep the event loop responsive and stop
     active.abort();
     await assert.rejects(first, { name: 'AbortError' });
   }
-  assert.deepEqual(await convertDanAny({}, 'ass', { assFontSize: 32 }), [false, 1, 0, 32]);
+  const style = { assFontSize: 32, assResolution: '720p', assOutline: '2', assLineGap: '8', assSideMargin: '5' };
+  assert.deepEqual(await convertDanAny({}, 'ass', { ...style, unrelated: true }), [false, 1, 0, style]);
 });
