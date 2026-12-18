@@ -49,7 +49,7 @@ async function main() {
     console.log('TLS_ECH_ACCEPTED certificate=verified status=1');
 
     endpoint=await quic.listen(session=>{serverSessions.push(session);session.closed.catch(()=>{});session.onstream=stream=>stream.closed.catch(()=>{});},{
-      sni:{'*':{keys:[createPrivateKey(key)],certs:[cert]}},
+      alpn:['h3'],sni:{'*':{keys:[createPrivateKey(key)],certs:[cert]}},
       async onheaders(headers) {
         assert.equal(headers[':method'],'POST');assert.equal(headers[':authority'],'api.tmdb.org');
         const chunks=[];for await(const batch of this)for(const part of Array.isArray(batch)?batch:[batch])chunks.push(Buffer.from(part));
@@ -75,9 +75,10 @@ async function main() {
     for(let round=0;round<5;round++) {
       const connection=round===0?transport.states.get('api.tmdb.org').session:
         await dialH3(adapter,'api.tmdb.org','127.0.0.1',{},AbortSignal.timeout(5000));
-      const session=clientSessions.at(-1),clientEndpoint=session.endpoint;
+      const session=clientSessions.at(-1),transportConnection=session.connection ?? session;
+      const clientEndpoint=transportConnection.endpoint;
       await waitFor(Promise.all([serverSessions.at(-1).close(),session.closed,clientEndpoint.closed]),AbortSignal.timeout(5000));
-      assert.equal(connection.alive(),false);assert.equal(session.endpoint,null);assert.equal(clientEndpoint.destroyed,true);
+      assert.equal(connection.alive(),false);assert.equal(transportConnection.endpoint,null);assert.equal(clientEndpoint.destroyed,true);
       connection.close();connection.close();
     }
     console.log('HTTP3_REMOTE_CLOSE_ENDPOINT_RELEASED rounds=5');

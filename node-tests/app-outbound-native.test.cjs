@@ -228,12 +228,12 @@ test('H3 handles a stream closing before response headers',async()=>{
  assert.equal(connection.alive(),true);connection.close();
 });
 
-test('H3 sends one request and keeps the session available after a successful response',async()=>{
+for(const sync of [true,false])test(`H3 sends one request and reuses the session with ${sync?'synchronous':'asynchronous'} stream creation`,async()=>{
  const fixture=h3Fixture();const connection=await fixture.dial();let requests=0;
- fixture.sessions[0].createBidirectionalStream=async options=>{
+ fixture.sessions[0].createBidirectionalStream=options=>{
   requests++;assert.equal(options.headers[':method'],'POST');assert.equal(options.body.toString(),'one body');
   const stream=h3Stream();stream[Symbol.asyncIterator]=async function*(){yield [Buffer.from('reply')];};
-  options.onheaders({':status':'201','content-type':'text/plain'});return stream;
+  options.onheaders({':status':'201','content-type':'text/plain'});return sync?stream:Promise.resolve(stream);
  };
  let body='',ended=false;
  const downstream={writeHead(status,headers){assert.equal(status,201);assert.equal(headers['content-type'],'text/plain');},

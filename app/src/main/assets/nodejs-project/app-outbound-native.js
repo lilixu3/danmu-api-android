@@ -96,11 +96,13 @@ async function dialH3(quic,host,ip,records,signal) {
         requestSignal.addEventListener('abort',abortRequest,{once:true});
         try {
           requestSignal.throwIfAborted();
-          const creating=session.createBidirectionalStream({
+          // Node 27 alpha.0.4.0 returns the stream directly. Older builds return a promise.
+          const createdStream=session.createBidirectionalStream({
             headers:pseudoHeaders(target,method,headers),body:body.length?body:undefined,
             onheaders(headers) { if(Number(headers[':status'])>=200)resolveHeaders(headers); },
             onerror(error) {rejectHeaders(error);},
-          }).then(created=>{
+          });
+          const creating=Promise.resolve(createdStream).then(created=>{
             stream=created;
             stream.closed.then(()=>rejectHeaders(new Error('H3 stream closed before headers')),rejectHeaders);
             if(finished || requestSignal.aborted)stream.destroy(requestSignal.reason);
