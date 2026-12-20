@@ -54,6 +54,7 @@ object NodeProjectManager {
         "formdata-polyfill" to "4.0.10",
         "node-domexception" to "1.0.0",
         "node-fetch" to "3.3.2",
+        "undici" to "6.29.2",
         "pako" to "2.1.0",
         "brotli" to "1.3.3",
         "base64-js" to "1.5.1",
@@ -75,6 +76,7 @@ object NodeProjectManager {
         "formdata-polyfill" to listOf("esm.min.js"),
         "node-domexception" to listOf("index.js"),
         "node-fetch" to listOf("src/index.js"),
+        "undici" to listOf("index.js", "lib/dispatcher/agent.js", "lib/core/connect.js"),
         "pako" to listOf("index.js"),
         "brotli" to listOf("decompress.js", "dec/dictionary-data.js"),
         "base64-js" to listOf("index.js"),
@@ -141,7 +143,7 @@ object NodeProjectManager {
         "@bokuweb/zstd-wasm/dist/common/zstd.wasm",
         "base16384/lib/index.js",
         "$LEGACY_DAN_ANY/package.json"
-    ) + legacyBridgeFiles + listOf(DAN_ANY, "@ani-uni/dan-any", "@bufbuild/protobuf").flatMap { name ->
+    ) + legacyBridgeFiles + listOf(DAN_ANY, "@ani-uni/dan-any", "@bufbuild/protobuf", "undici").flatMap { name ->
         runtimeDependencySentinelFiles.getValue(name).map { "$name/$it" }
     }
 

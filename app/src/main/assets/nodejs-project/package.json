@@ -11,6 +11,7 @@
     "https-proxy-agent": "7.0.6",
     "node-fetch": "3.3.2",
     "opencc-js": "1.4.1",
-    "pako": "2.1.0"
+    "pako": "2.1.0",
+    "undici": "6.29.2"
   }
 }

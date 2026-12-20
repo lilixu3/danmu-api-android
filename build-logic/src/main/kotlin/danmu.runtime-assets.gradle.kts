@@ -177,6 +177,9 @@ fun pruneNodeModuleRuntimeNoise(rootDir: java.io.File) {
                     relativePath.endsWith(".d.mts") ||
                     redundantDocName.matches(file.name) ||
                     relativePath in redundantPakoDistFiles ||
+                    relativePath.startsWith("undici/docs/") ||
+                    relativePath.startsWith("undici/scripts/") ||
+                    relativePath == "undici/lib/llhttp/.gitkeep" ||
                     relativePath.startsWith("@bokuweb/zstd-wasm/dist/web/") ||
                     relativePath.startsWith("@bokuweb/zstd-wasm/dist/esm/") ||
                     (relativePath.startsWith("opencc-js/") &&
@@ -533,6 +536,10 @@ val requiredPackagedNodeRuntimeEntries = listOf(
     "assets/nodejs-project/runtime-polyfills.js",
     "assets/nodejs-project/runtime_asset_layout.txt",
     "assets/nodejs-project/node_modules/node-fetch/package.json",
+    "assets/nodejs-project/node_modules/undici/package.json",
+    "assets/nodejs-project/node_modules/undici/index.js",
+    "assets/nodejs-project/node_modules/undici/lib/dispatcher/agent.js",
+    "assets/nodejs-project/node_modules/undici/lib/core/connect.js",
     "assets/nodejs-project/node_modules/pako/package.json",
     "assets/nodejs-project/node_modules/data-uri-to-buffer/dist/index.js",
     "assets/nodejs-project/node_modules/brotli/package.json",

@@ -56,6 +56,27 @@ class NodeProjectManagerRuntimeDependencyTest {
     }
 
     @Test
+    fun `核心升级时内置 undici 可用且不能跳过缺包和损坏检查`() {
+        val core = Files.createTempDirectory("core-undici").toFile()
+        try {
+            val modules = resolveProjectFile("app/src/main/assets/nodejs-project/node_modules")
+            core.resolve("package.json").writeText("""{"dependencies":{"undici":"^6.29.2"}}""")
+            val missing = listOf("undici@^6.29.2")
+            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCore(core, core.resolve("empty")))
+            assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(core).isEmpty())
+            assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCore(core, modules).isEmpty())
+
+            val local = core.resolve("node_modules/undici").apply { mkdirs() }
+            local.resolve("package.json").writeText("""{"version":"6.29.2"}""")
+            local.resolve("index.js").writeText("module.exports = {}")
+            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCore(core, modules))
+            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(core))
+        } finally {
+            core.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `核心声明未识别依赖时应阻止更新`() {
         val root = Files.createTempDirectory("core-runtime-deps-unknown").toFile()
         try {

@@ -75,6 +75,11 @@ assert.deepEqual(runtimeNoise, [], `基础运行时混入非运行时文件：${
 
 // Cores before and after the introduction of the ASS extension use these same v2 imports.
 const fromRuntime = createRequire(resolve(projectRoot, 'main.js'));
+// The core loads the standalone package dynamically, even with native fetch.
+const { Agent } = await import(pathToFileURL(fromRuntime.resolve('undici')));
+const dispatcher = new Agent();
+assert.equal(typeof dispatcher.dispatch, 'function');
+await dispatcher.close();
 const fromAss = createRequire(fromRuntime.resolve('@dan-uni/dan-any-ext-ass'));
 for (const [subpath, symbol] of [['core/main/pure', 'UniDB'], ['adapters', 'DdplayAdapter']]) {
   const name = '@dan-uni/dan-any/' + subpath;
