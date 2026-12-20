@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import com.example.danmuapiapp.data.service.CoreExportFormats
 import androidx.lifecycle.viewModelScope
 import com.example.danmuapiapp.data.util.DotEnvCodec
 import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
@@ -35,18 +36,20 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class ApiTestViewModel @Inject constructor(
+    coreFormats: CoreExportFormats,
     private val runtimeRepository: RuntimeRepository,
     private val recordRepository: RequestRecordRepository,
     private val httpClient: OkHttpClient,
     private val envConfigRepository: EnvConfigRepository
 ) : ViewModel() {
+    val supportedFormats = coreFormats.observe(viewModelScope)
+
     private companion object {
         const val SEARCH_RESULTS_LAYOUT_KEY = "APP_API_SEARCH_RESULTS_LAYOUT"
     }
 
     val runtimeState = runtimeRepository.runtimeState
     val logs = runtimeRepository.logs
-    val endpoints = ApiTestCatalog.endpoints
 
     var animeResultsGrid by mutableStateOf(false)
         private set

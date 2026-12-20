@@ -14,17 +14,19 @@ import androidx.compose.ui.unit.sp
 import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
 
 @Composable
-internal fun ApiTestExportDialog(insight: DanmuInsight, exporting: Boolean, onDismiss: () -> Unit,
+internal fun ApiTestExportDialog(insight: DanmuInsight, formats: List<DanmuDownloadFormat>, exporting: Boolean, onDismiss: () -> Unit,
     onExport: (DanmuDownloadFormat) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(DanmuDownloadFormat.Json.value) }
+    val groups = remember(formats) { ApiTestExportCatalog.groupsFor(formats) }
+    val effective = formats.firstOrNull { it.value == selected } ?: formats.firstOrNull()
     AppDialog(onDismissRequest = onDismiss, scrollContent = false, title = { Text("导出弹幕") }, text = {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             ApiHint(insight.episodeTitle.ifBlank { insight.animeTitle })
-            DanmuExportGroup.entries.forEach { group ->
+            groups.forEach { (group, options) ->
                 Text(group.label, Modifier.padding(top = 12.dp, bottom = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                ApiTestExportCatalog.options.filter { it.group == group }.forEach { option ->
+                options.forEach { option ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected == option.format.value, { selected = option.format.value })
+                        RadioButton(effective == option.format, { selected = option.format.value })
                         Column {
                             Text(option.displayName, fontSize = 12.sp)
                             ApiHint(option.format.value)
@@ -33,6 +35,6 @@ internal fun ApiTestExportDialog(insight: DanmuInsight, exporting: Boolean, onDi
                 }
             }
         }
-    }, confirmButton = { TextButton(onClick = { onExport(DanmuDownloadFormat.fromValueOrNull(selected) ?: DanmuDownloadFormat.Json) },
-        enabled = !exporting) { Text("导出并保存") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+    }, confirmButton = { TextButton(onClick = { effective?.let(onExport) },
+        enabled = !exporting && effective != null) { Text("导出并保存") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
 }

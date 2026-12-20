@@ -194,6 +194,13 @@ fun pruneNodeModuleRuntimeNoise(rootDir: java.io.File) {
         }
     }
 
+    if (File(rootDir, "@dan-uni/dan-any/package.json").isFile) {
+        val bridge = rootProject.file("scripts/bridge-dan-any.mjs")
+        if (ProcessBuilder("node", bridge.absolutePath, rootDir.absolutePath).inheritIO().start().waitFor() != 0) {
+            throw GradleException("dan-any 双版本导出校验失败")
+        }
+    }
+
     // npm 重新安装后同步裁剪后的 brotli 根入口。
     File(rootDir, "brotli/index.js").takeIf { it.isFile }?.writeText(
         "exports.decompress = require('./decompress.js');\n", Charsets.UTF_8
@@ -244,7 +251,7 @@ tasks.register("refreshBundledNodeModulesFromArchive") {
     if (zipFile.exists()) {
         inputs.file(zipFile)
     }
-    inputs.files(packageLockFile, rootProject.file("scripts/patch-ass-runtime.mjs"))
+    inputs.files(packageLockFile, rootProject.file("scripts/patch-ass-runtime.mjs"), rootProject.file("scripts/bridge-dan-any.mjs"))
     outputs.dirs(baseTargetDir, optionalRootDir)
     dependsOn("cleanupGarbageFiles")
     doLast {
@@ -315,7 +322,7 @@ tasks.register("refreshBundledNodeModulesFromWorkspace") {
     val baseTargetDir = file("src/main/assets/nodejs-project/node_modules")
     val optionalRedisTargetDir = file("src/main/assets/nodejs-optional/redis/node_modules")
     inputs.dir(workspaceNodeModules)
-    inputs.files(packageLockFile, rootProject.file("scripts/patch-ass-runtime.mjs"))
+    inputs.files(packageLockFile, rootProject.file("scripts/patch-ass-runtime.mjs"), rootProject.file("scripts/bridge-dan-any.mjs"))
     outputs.dirs(baseTargetDir, optionalRedisTargetDir)
     doLast {
         if (!workspaceNodeModules.exists()) {
@@ -537,8 +544,17 @@ val requiredPackagedNodeRuntimeEntries = listOf(
     "assets/nodejs-project/node_modules/@bokuweb/zstd-wasm/dist/common/zstd.wasm",
     "assets/nodejs-project/node_modules/base16384/lib/index.js",
     "assets/nodejs-project/node_modules/@dan-uni/dan-any/package.json",
-    "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/adapters.mjs",
-    "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/core/main/pure.mjs",
+    "assets/nodejs-project/node_modules/@ani-uni/dan-any/dist/index.js",
+    "assets/nodejs-project/node_modules/@ani-uni/dan-any/moonbit-dist/full/dan-any-full.wasm",
+    "assets/nodejs-project/node_modules/@ani-uni/dan-any/moonbit-dist/full/dan-any-full.gc.wasm",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/index.js",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/exports/adapters/catalog/index.js",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any/dist/exports/adapters/generic/ass/index.js",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any/compat/adapters.mjs",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any/compat/pure.mjs",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any/dist/adapters.mjs",
+    "assets/nodejs-project/node_modules/@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any/dist/core/main/pure.mjs",
+    "assets/nodejs-project/node_modules/@bufbuild/protobuf/dist/esm/index.js",
     "assets/nodejs-project/node_modules/fast-xml-parser/package.json",
     "assets/nodejs-project/node_modules/opencc-js/package.json",
     "assets/nodejs-project/node_modules/opencc-js/dist/esm-lib/core.js",

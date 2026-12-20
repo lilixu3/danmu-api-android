@@ -2,6 +2,7 @@ package com.example.danmuapiapp.data.repository
 
 import android.content.Context
 import android.net.Uri
+import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +23,6 @@ class LocalDanmuImportManager @Inject constructor(
 
     companion object {
         const val CORE_MAX_UPLOAD_BYTES = 10L * 1024L * 1024L
-        private val supportedExtensions = setOf("xml", "json", "ass", "ssa", "csv", "txt", "binpb")
     }
 
     data class PreparedFile(
@@ -44,11 +44,11 @@ class LocalDanmuImportManager @Inject constructor(
             if (!file.isFile) error("文件不存在或已被移动")
             val displayName = file.name.ifBlank { "未命名文件" }
             val extension = extensionOf(displayName)
-            val formatHint = if (extension in supportedExtensions) {
-                extension
+            val formatHint = if (LocalDanmuDirectoryListing.supports(displayName)) {
+                DanmuDownloadFormat.fromFileName(displayName)?.value ?: extension
             } else {
                 sniffFileFormat(file)
-            } ?: error("不支持的文件格式，仅支持 XML/JSON/ASS/SSA/CSV/TXT/BINPB")
+            } ?: error("不支持的文件格式，仅支持 XML/JSON/ASS/SSA/CSV/TXT/PB/BINPB/Bundle")
             val sizeBytes = file.length()
             if (sizeBytes > CORE_MAX_UPLOAD_BYTES) error("单文件不能超过 10 MB")
             PreparedFile(

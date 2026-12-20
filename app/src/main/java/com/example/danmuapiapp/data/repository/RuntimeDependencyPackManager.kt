@@ -135,9 +135,17 @@ class RuntimeDependencyPackManager @Inject constructor(
             val topLevelVersions = manifest.packages
                 .filter { item -> item.path == "node_modules/${item.name}" }
                 .associate { item -> item.name to item.version }
+            val bridged = manifest.packages.any {
+                it.path == "node_modules/${NodeProjectManager.LEGACY_DAN_ANY}" &&
+                    it.name == NodeProjectManager.DAN_ANY && it.version == NodeProjectManager.LEGACY_VERSION
+            } && NodeProjectManager.hasDanAnyBridge(topLevelVersions[NodeProjectManager.DAN_ANY]) &&
+                topLevelVersions["@dan-uni/dan-any-ext-ass"] == "2.2.3"
             return requiredDependencies.mapNotNull { (name, range) ->
                 val installed = topLevelVersions[name]
-                if (installed != null && NpmVersionRange.isSatisfied(range, installed)) {
+                if ((installed != null && NpmVersionRange.isSatisfied(range, installed)) ||
+                    (bridged && name == NodeProjectManager.DAN_ANY &&
+                        NpmVersionRange.isSatisfied(range, NodeProjectManager.LEGACY_VERSION))
+                ) {
                     null
                 } else {
                     "$name@$range"

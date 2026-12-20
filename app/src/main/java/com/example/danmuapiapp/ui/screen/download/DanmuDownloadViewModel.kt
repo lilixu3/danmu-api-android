@@ -1,6 +1,7 @@
 package com.example.danmuapiapp.ui.screen.download
 
 import androidx.lifecycle.ViewModel
+import com.example.danmuapiapp.data.service.CoreExportFormats
 import androidx.lifecycle.viewModelScope
 import com.example.danmuapiapp.data.util.RuntimeUrlParser
 import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
@@ -11,6 +12,7 @@ import com.example.danmuapiapp.domain.repository.DanmuDownloadRepository
 import com.example.danmuapiapp.domain.repository.RuntimeRepository
 import com.example.danmuapiapp.ui.screen.download.support.resolveDownloadApiBaseUrl
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -30,6 +32,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class DanmuDownloadViewModel @Inject constructor(
+    coreFormats: CoreExportFormats,
     runtimeRepository: RuntimeRepository,
     private val downloadRepository: DanmuDownloadRepository,
     private val adminSessionRepository: AdminSessionRepository,
@@ -38,6 +41,8 @@ class DanmuDownloadViewModel @Inject constructor(
     private val localUploader: com.example.danmuapiapp.data.repository.LocalDanmuUploadService,
     private val localDanmuRepository: com.example.danmuapiapp.domain.repository.LocalDanmuRepository
 ) : ViewModel() {
+    val supportedFormats = coreFormats.observe(viewModelScope)
+
 
     val runtimeState = runtimeRepository.runtimeState
     val settings = downloadRepository.settings
@@ -180,8 +185,8 @@ class DanmuDownloadViewModel @Inject constructor(
             messages.operationMessage = "检测到上次未完成任务，已恢复到队列（$recovered）"
         }
         viewModelScope.launch {
-            settings.collect { config ->
-                searchState.selectedFormat = config.format()
+            settings.combine(supportedFormats) { config, formats -> config to formats }.collect { (config, formats) ->
+                searchState.selectedFormat = config.formatFor(formats)
                 searchState.fileNameTemplate = config.fileNameTemplate
             }
         }

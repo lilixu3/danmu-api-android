@@ -221,6 +221,46 @@ class NodeProjectManagerRuntimeDependencyTest {
         }
     }
 
+    @Test
+    fun `v2 v3 and a shadowing unbridged core resolve independently`() {
+        val dir = Files.createTempDirectory("dan-any-compat").toFile()
+        try {
+            val modules = resolveProjectFile("app/src/main/assets/nodejs-project/node_modules")
+            val pkg = dir.resolve("package.json")
+            for (spec in listOf(
+                """{"@dan-uni/dan-any":"^2.3.9"}""",
+                """{"@dan-uni/dan-any":"^2.3.9","@dan-uni/dan-any-ext-ass":"2.2.3"}""",
+                """{"@dan-uni/dan-any":"^3.4.1","@ani-uni/dan-any":"^3.4.1"}""",
+                """{"@dan-uni/dan-any":"^3.4.2","@ani-uni/dan-any":"^3.4.2"}"""
+            )) {
+                pkg.writeText("""{"dependencies":$spec}""")
+                assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCore(dir, modules).isEmpty())
+                assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(dir).isEmpty())
+            }
+            dir.resolve("node_modules/@dan-uni/dan-any").apply {
+                mkdirs()
+                resolve("package.json").writeText("""{"version":"2.3.9"}""")
+            }
+            assertEquals(listOf("@dan-uni/dan-any@^3.4.2"),
+                NodeProjectManager.collectMissingRuntimeDepsForCore(dir, modules))
+            pkg.writeText("""{"dependencies":{"@dan-uni/dan-any":"^2.3.9"}}""")
+            dir.resolve("node_modules/@dan-uni/dan-any").apply {
+                resolve("package.json").writeText("""{"version":"3.4.2"}""")
+                NodeProjectManager.bundledRuntimeDependencySentinels().getValue(NodeProjectManager.DAN_ANY)
+                    .forEach { path ->
+                        resolve(path).apply {
+                            parentFile!!.mkdirs()
+                            writeText("export {}")
+                        }
+                    }
+            }
+            assertEquals(listOf("@dan-uni/dan-any@^2.3.9"),
+                NodeProjectManager.collectMissingRuntimeDepsForCore(dir, modules))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun resolveProjectFile(relativePath: String): File {
         return sequenceOf(File(relativePath), File("../$relativePath"))
             .firstOrNull { it.exists() }
@@ -320,16 +360,7 @@ class NodeProjectManagerRuntimeDependencyTest {
     fun `复用内置依赖需要 Brotli 和 ASS 的运行文件`() {
         val nodeModulesDir = Files.createTempDirectory("runtime-deps-brotli-complete").toFile()
         try {
-            listOf(
-                "data-uri-to-buffer/dist/index.js",
-                "brotli/package.json",
-                "brotli/decompress.js",
-                "brotli/dec/dictionary-data.js",
-                "@dan-uni/dan-any-ext-ass/dist/index.js",
-                "@bokuweb/zstd-wasm/dist/common/index.node.js",
-                "@bokuweb/zstd-wasm/dist/common/zstd.wasm",
-                "base16384/lib/index.js"
-            ).forEach { relativePath ->
+            NodeProjectManager.requiredRuntimeDependencyFiles().forEach { relativePath ->
                 nodeModulesDir.resolve(relativePath).apply {
                     parentFile?.mkdirs()
                     writeText("// fixture\n")

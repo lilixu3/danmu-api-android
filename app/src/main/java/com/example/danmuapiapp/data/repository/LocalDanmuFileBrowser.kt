@@ -115,7 +115,7 @@ class LocalDanmuFileBrowser @Inject constructor(
 /** 纯文件系统逻辑，便于单元测试。 */
 internal object LocalDanmuDirectoryListing {
 
-    val supportedExtensions: Set<String> = setOf("xml", "json", "ass", "ssa", "csv", "txt", "binpb")
+    val supportedExtensions: Set<String> = setOf("xml", "json", "ass", "ssa", "csv", "txt", "binpb", "pb", "bundle", "bstar")
 
     const val MAX_ENTRIES = 2_000
 
@@ -124,7 +124,8 @@ internal object LocalDanmuDirectoryListing {
         val truncated: Boolean = false
     )
 
-    fun supports(name: String): Boolean = extensionOf(name) in supportedExtensions
+    fun supports(name: String): Boolean = extensionOf(name) in supportedExtensions ||
+        (name.endsWith(".gz", ignoreCase = true) && extensionOf(name.dropLast(3)) in supportedExtensions)
 
     fun list(dir: File): Result {
         val children = dir.listFiles().orEmpty()

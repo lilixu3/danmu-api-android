@@ -17,7 +17,7 @@ import java.util.Locale
  */
 internal object LocalDanmuMetadataResolver {
 
-    private val extraFileExtensions = setOf("xml", "json", "ass", "ssa", "csv", "txt", "binpb", "zip")
+    private val extraFileExtensions = LocalDanmuDirectoryListing.supportedExtensions + "zip"
     private val appTemplateRegex = Regex(
         "^(?<prefix>.+?)_E(?<ep>\\d{1,4})(?:_(?<rest>.+))?$",
         RegexOption.IGNORE_CASE
@@ -358,7 +358,10 @@ internal object LocalDanmuMetadataResolver {
     }
 
     private fun stripFileExtension(name: String): String {
-        val extension = DanmuDownloadFormat.fromFileName(name)?.extension
+        if (name.endsWith(".gz", ignoreCase = true) && LocalDanmuDirectoryListing.supports(name)) {
+            return stripFileExtension(name.dropLast(3))
+        }
+        val extension = DanmuDownloadFormat.matchedExtension(name)
             ?: name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in extraFileExtensions }
             ?: return name
         return if (name.endsWith(".$extension", ignoreCase = true)) name.dropLast(extension.length + 1) else name

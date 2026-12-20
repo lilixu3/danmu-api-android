@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import com.example.danmuapiapp.data.service.CoreExportFormats
 import androidx.lifecycle.viewModelScope
 import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
 import com.example.danmuapiapp.domain.model.DownloadConflictPolicy
@@ -17,9 +18,12 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DownloadSettingsViewModel @Inject constructor(
+    coreFormats: CoreExportFormats,
     private val repository: DanmuDownloadRepository,
     private val coreConfig: EnvConfigRepository
 ) : ViewModel() {
+    val supportedFormats = coreFormats.observe(viewModelScope)
+
 
     val settings = repository.settings
 

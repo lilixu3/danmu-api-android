@@ -1,6 +1,7 @@
 package com.example.danmuapiapp.data.repository
 
 import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
+import com.example.danmuapiapp.domain.model.DanmuPayloadKind
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.ArrayDeque
@@ -132,7 +133,7 @@ internal object DownloadDirectoryScanner {
 
     fun isPlausiblePrefix(prefix: ByteArray, format: DanmuDownloadFormat): Boolean {
         if (prefix.isEmpty()) return false
-        if (format == DanmuDownloadFormat.DanuniBinPb) return true
+        if (format.payloadKind == DanmuPayloadKind.Binary) return DanmuPayloadInspector.isBinaryPrefix(prefix)
         val text by lazy { prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart() }
         return when (format) {
             DanmuDownloadFormat.Xml,
@@ -146,7 +147,14 @@ internal object DownloadDirectoryScanner {
             DanmuDownloadFormat.DanuniJson -> text.startsWith("[")
             DanmuDownloadFormat.DplayerJson -> text.startsWith("{") && text.contains("\"data\"")
             DanmuDownloadFormat.Ass -> hasAssHeader(prefix)
-            DanmuDownloadFormat.DanuniBinPb -> true
+            DanmuDownloadFormat.IqiyiXml -> text.contains("<danmu>")
+            DanmuDownloadFormat.TucaoXml -> text.startsWith("<?xml") || text.startsWith("<i")
+            DanmuDownloadFormat.Delimited -> DanmuPayloadInspector.isDelimitedRow(text.substringBefore('\n'))
+            else -> {
+                val schema = DanAnyJson[format] ?: return false
+                if (schema.keys.isEmpty()) text.startsWith("[")
+                else text.startsWith("{") && schema.keys.all { text.contains("\"$it\"") }
+            }
         }
     }
 }

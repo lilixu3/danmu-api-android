@@ -87,7 +87,7 @@ internal class DownloadRecordsController(
         val inputs = missingState.episodes.filter { it.episodeId in missingState.selectedIds }.map { episode ->
             DanmuDownloadInput(apiBaseUrl = base, animeTitle = missingState.anime.title, episodeTitle = episode.title,
                 episodeId = episode.episodeId, episodeNo = episode.episodeNumber, source = episode.source,
-                format = settings().format(), fileNameTemplate = settings().fileNameTemplate,
+                format = state.selectedFormat, fileNameTemplate = settings().fileNameTemplate,
                 conflictPolicy = settings().policy(), animeId = missingState.anime.animeId,
                 mediaType = com.example.danmuapiapp.domain.model.LocalDanmuType.fromDescription(missingState.anime.typeDescription)?.wire.orEmpty(),
                 directUrl = episode.directUrl)

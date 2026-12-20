@@ -202,7 +202,31 @@ class DownloadDirectoryScannerTest {
             DanmuDownloadFormat.DanuniJson to "[",
             DanmuDownloadFormat.DplayerJson to "{\"data\":[",
             DanmuDownloadFormat.Ass to "[Script Info]\n[Events]",
-            DanmuDownloadFormat.DanuniBinPb to "\u000a\u0001"
+            DanmuDownloadFormat.DanuniBinPb to "\u000a\u0001",
+            DanmuDownloadFormat.BiliPb to "\n\u0001",
+            DanmuDownloadFormat.BiliBstar to "\n\u0001",
+            DanmuDownloadFormat.IqiyiPb to "\n\u0001",
+            DanmuDownloadFormat.TencentPb to "\n\u0001",
+            DanmuDownloadFormat.XiguaPb to "\n\u0001",
+            DanmuDownloadFormat.DanuniBundle to "\n\u0001",
+            DanmuDownloadFormat.IqiyiXml to "<danmu><data>",
+            DanmuDownloadFormat.TucaoXml to "<i><d ",
+            DanmuDownloadFormat.Delimited to "1.5,hello",
+            DanmuDownloadFormat.AnimekoJson to """{"danmakuList":[""",
+            DanmuDownloadFormat.TencentJson to """{"barrage_list":[""",
+            DanmuDownloadFormat.YoukuJson to """{"data":{"result":[""",
+            DanmuDownloadFormat.MgtvJson to """{"data":{"items":[""",
+            DanmuDownloadFormat.SohuJson to """{"info":{"comments":[""",
+            DanmuDownloadFormat.LeshiJson to """{"data":{"list":[""",
+            DanmuDownloadFormat.XiguaJson to """{"data":[""",
+            DanmuDownloadFormat.MiguJson to """{"body":{"result":[""",
+            DanmuDownloadFormat.RenrenJson to "[",
+            DanmuDownloadFormat.HongguoJson to """{"data":{"items":[""",
+            DanmuDownloadFormat.MaiduiduiJson to """{"data":[{"barrageList":[""",
+            DanmuDownloadFormat.HanjutvJson to """{"danmus":[""",
+            DanmuDownloadFormat.AiyifanJson to """{"data":{"info":[""",
+            DanmuDownloadFormat.LanercJson to """{"new_barrages":[""",
+            DanmuDownloadFormat.FiveDmJson to """{"records":["""
         )
 
         assertEquals(DanmuDownloadFormat.entries.toSet(), cases.keys)
@@ -215,9 +239,7 @@ class DownloadDirectoryScannerTest {
     fun `empty files and html are not accepted as text danmaku`() {
         DanmuDownloadFormat.entries.forEach { format ->
             assertFalse(format.value, DownloadDirectoryScanner.isPlausiblePrefix(byteArrayOf(), format))
-            if (format != DanmuDownloadFormat.DanuniBinPb) {
-                assertFalse(format.value, DownloadDirectoryScanner.isPlausiblePrefix("<html>403 Forbidden</html>".toByteArray(), format))
-            }
+            assertFalse(format.value, DownloadDirectoryScanner.isPlausiblePrefix("<html>403 Forbidden</html>".toByteArray(), format))
         }
     }
 }

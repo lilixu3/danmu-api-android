@@ -42,6 +42,21 @@ object DanmuFilePreviewParser {
             DanmuPayloadKind.Json -> parseJson(input, fileName, relativePath, bytes, safeLimit, format)
                 .copy(format = format)
             DanmuPayloadKind.Ass -> parseAssPreview(input, fileName, relativePath, bytes, safeLimit)
+            DanmuPayloadKind.Delimited -> {
+                val items = mutableListOf<DanmuPreviewItem>()
+                var count = 0
+                input.bufferedReader().forEachLine { row ->
+                    if (DanmuPayloadInspector.isDelimitedRow(row)) {
+                        count++
+                        if (items.size < safeLimit) items += DanmuPreviewItem(
+                            index = count, timeSeconds = row.substringBefore(',').trim().removePrefix("\uFEFF").toDoubleOrNull(),
+                            text = row.substringAfter(',')
+                        )
+                    }
+                }
+                DanmuFilePreview(format, fileName = fileName, relativePath = relativePath, bytes = bytes,
+                    count = count, previewLimit = safeLimit, truncated = count > items.size, items = items)
+            }
             DanmuPayloadKind.Binary -> error("${format.label} 是二进制格式，不支持内容预览")
         }
     }
@@ -92,6 +107,10 @@ object DanmuFilePreviewParser {
 
         val handler = object : DefaultHandler() {
             private var inDanmu = false
+            private var inBullet = false
+            private var field = ""
+            private var content = ""
+            private var showTime: Double? = null
             private var currentP = ""
             private val textBuilder = StringBuilder()
 
@@ -101,7 +120,15 @@ object DanmuFilePreviewParser {
                 qName: String?,
                 attributes: org.xml.sax.Attributes?
             ) {
-                if (qName == "d" || localName == "d") {
+                val tag = qName?.ifEmpty { localName } ?: localName
+                if (tag == "bulletInfo") {
+                    inBullet = true
+                    content = ""
+                    showTime = null
+                } else if (inBullet && (tag == "content" || tag == "showTime")) {
+                    field = tag
+                    textBuilder.setLength(0)
+                } else if (tag == "d") {
                     inDanmu = true
                     currentP = attributes?.getValue("p").orEmpty()
                     textBuilder.setLength(0)
@@ -110,13 +137,22 @@ object DanmuFilePreviewParser {
             }
 
             override fun characters(ch: CharArray, start: Int, length: Int) {
-                if (inDanmu) {
+                if (inDanmu || field.isNotEmpty()) {
                     textBuilder.append(ch, start, length)
                 }
             }
 
             override fun endElement(uri: String?, localName: String?, qName: String?) {
-                if (qName == "d" || localName == "d") {
+                val tag = qName?.ifEmpty { localName } ?: localName
+                if (inBullet && tag == field) {
+                    if (field == "content") content = textBuilder.toString().trim()
+                    if (field == "showTime") showTime = textBuilder.toString().trim().toDoubleOrNull()
+                    field = ""
+                } else if (tag == "bulletInfo") {
+                    count++
+                    if (items.size < previewLimit) items += DanmuPreviewItem(count, showTime, text = content)
+                    inBullet = false
+                } else if (tag == "d") {
                     if (items.size < previewLimit) {
                         items += buildPreviewItem(
                             index = count,
@@ -188,15 +224,24 @@ object DanmuFilePreviewParser {
             return emptyJsonResult(fileName, relativePath, bytes, previewLimit)
         }
         val root = JSONTokener(raw).nextValue()
-        val comments = extractCommentsArray(root)
+        val platform = DanAnyJson[format]
+        val comments = platform?.rows(root) ?: extractCommentsArray(root)
         val explicitCount = extractExplicitCount(root, format)
-        val count = explicitCount ?: comments.length()
+        val count = explicitCount ?: platform?.count(comments) ?: comments.length()
         val items = mutableListOf<DanmuPreviewItem>()
         val itemCount = comments.length()
         val limit = minOf(previewLimit, itemCount)
         for (i in 0 until limit) {
             val item = comments.opt(i) ?: continue
-            items += jsonPreviewItem(index = i + 1, item = item, format = format)
+            if (format == DanmuDownloadFormat.MaiduiduiJson && item is JSONObject) {
+                val group = item.optJSONArray("barrageList") ?: continue
+                for (j in 0 until minOf(group.length(), previewLimit - items.size)) {
+                    items += jsonPreviewItem(items.size + 1, group.getJSONObject(j), format)
+                }
+                if (items.size >= previewLimit) break
+            } else {
+                items += jsonPreviewItem(index = i + 1, item = item, format = format)
+            }
         }
         return DanmuFilePreview(
             format = DanmuDownloadFormat.Json,
@@ -224,6 +269,12 @@ object DanmuFilePreviewParser {
 
         return try {
             reader.use { r ->
+                DanAnyJson[format]?.let { schema ->
+                    val rows = streamPlatformRows(r, schema, previewLimit)
+                    return DanmuFilePreview(format, fileName = fileName, relativePath = relativePath,
+                        bytes = bytes, count = rows.count, previewLimit = previewLimit,
+                        truncated = rows.count > rows.items.size, items = rows.items)
+                }
                 when (r.peek()) {
                     android.util.JsonToken.BEGIN_ARRAY ->
                         streamJsonArray(r, fileName, relativePath, bytes, previewLimit, format)
@@ -246,6 +297,54 @@ object DanmuFilePreviewParser {
                 parseError = "JSON 解析失败: ${e.message}"
             )
         }
+    }
+
+    // Follow only the declared array path. Skip raw metadata and rows beyond the preview limit.
+    private fun streamPlatformRows(reader: JsonReader, schema: DanAnyJson, limit: Int): StreamedJsonItems {
+        val items = mutableListOf<DanmuPreviewItem>()
+        var count = 0
+        fun readFields(row: JSONObject, nested: Boolean = false) {
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val key = reader.nextName()
+                if (key == "danmakuInfo" && !nested && reader.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                    readFields(row, true)
+                } else if (key == schema.text || key == schema.time || key == "color" || key == "position") {
+                    row.put(key, reader.nextStringOrSkip())
+                } else reader.skipValue()
+            }
+            reader.endObject()
+        }
+        fun visit(depth: Int) {
+            when {
+                reader.peek() == android.util.JsonToken.BEGIN_ARRAY -> {
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        if (depth < schema.keys.size && reader.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                            visit(depth)
+                        } else {
+                            count++
+                            if (items.size < limit && reader.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                                val row = JSONObject()
+                                readFields(row)
+                                items += schema.preview(count, row)
+                            } else reader.skipValue()
+                        }
+                    }
+                    reader.endArray()
+                }
+                depth < schema.keys.size && reader.peek() == android.util.JsonToken.BEGIN_OBJECT -> {
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        if (reader.nextName() == schema.keys[depth]) visit(depth + 1) else reader.skipValue()
+                    }
+                    reader.endObject()
+                }
+                else -> reader.skipValue()
+            }
+        }
+        visit(0)
+        return StreamedJsonItems(items, count)
     }
 
     private fun streamJsonArray(
@@ -593,6 +692,7 @@ object DanmuFilePreviewParser {
         if (item !is JSONObject) {
             return DanmuPreviewItem(index = index, text = item.toString())
         }
+        DanAnyJson[format]?.let { return it.preview(index, item) }
         val p = item.optString("p").trim()
         val text = firstNonBlank(
             item.optString("m"),

@@ -67,3 +67,30 @@ test('ASS exports release shared chunks, keep the event loop responsive and stop
   const style = { assFontSize: 32, assResolution: '720p', assOutline: '2', assLineGap: '8', assSideMargin: '5' };
   assert.deepEqual(await convertDanAny({}, 'ass', { ...style, unrelated: true }), [false, 1, 0, style]);
 });
+
+test('v3 routes both ASS names off-thread, preserves styles and leaves other formats alone', async t => {
+  const core = fs.mkdtempSync(path.join(os.tmpdir(), 'danmu-ass-v3-'));
+  t.after(() => fs.rmSync(core, { recursive: true, force: true }));
+  fs.symlinkSync(path.join(runtime, 'node_modules'), path.join(core, 'node_modules'));
+  fs.mkdirSync(path.join(core, 'utils'));
+  fs.writeFileSync(path.join(core, 'package.json'), '{"type":"module"}');
+  const entry = path.join(core, 'utils', 'dan-any.js');
+  fs.writeFileSync(entry, `
+    import { isMainThread } from 'node:worker_threads';
+    import { adapterCatalog } from '@dan-uni/dan-any/adapters/catalog';
+    const convertAss = (_, env) => [isMainThread, env, adapterCatalog.length];
+    export function convertDanAny(danmuData, format, envs) {
+      if (format === 'ass' || format === 'generic.ass') return convertAss(danmuData, envs);
+      return isMainThread;
+    }
+  `);
+  installAssExport(core);
+  const { convertDanAny } = await import(pathToFileURL(entry).href);
+  for (const format of ['ass', 'generic.ass']) {
+    const [main, styles, size] = await convertDanAny({}, format, { assFontSize: 41, other: 'ignored' });
+    assert.equal(main, false);
+    assert.deepEqual(styles, { assFontSize: 41 });
+    assert.ok(size >= 32);
+  }
+  assert.equal(convertDanAny({}, 'xml', {}), true);
+});

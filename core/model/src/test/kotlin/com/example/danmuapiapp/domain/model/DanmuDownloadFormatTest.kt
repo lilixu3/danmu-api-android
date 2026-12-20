@@ -22,10 +22,45 @@ class DanmuDownloadFormatTest {
                 "danuni.binpb",
                 "ddplay.json",
                 "dplayer.json",
-                "vod.json"
+                "vod.json",
+                "animeko.json",
+                "bili.pb",
+                "bili.pb.bstar",
+                "danuni.v3.bundle",
+                "iqiyi.xml",
+                "iqiyi.pb",
+                "tencent.json",
+                "tencent.pb",
+                "youku.json",
+                "mgtv.json",
+                "sohu.json",
+                "leshi.json",
+                "xigua.json",
+                "xigua.pb",
+                "migu.json",
+                "renren.json",
+                "hongguo.json",
+                "maiduidui.json",
+                "hanjutv.json",
+                "aiyifan.json",
+                "tucao.xml",
+                "lanerc.json",
+                "5dm.json",
+                "generic.delimited"
             ),
             DanmuDownloadFormat.entries.map { it.value }.toSet()
         )
+    }
+
+    @Test
+    fun `v3 protocol aliases retain the persisted format and full extension`() {
+        assertEquals(35, DanmuDownloadFormat.entries.size)
+        DanmuDownloadFormat.entries.forEach { format ->
+            assertEquals(format, DanmuDownloadFormat.fromValueOrNull(format.canonicalValue))
+            assertEquals(format, DanmuDownloadFormat.fromFileName("EP01.${format.extension}"))
+        }
+        assertEquals(DanmuDownloadFormat.DanuniJson, DanmuDownloadFormat.fromFileName("a.danuni.v2.json"))
+        assertEquals("danuni.v2.json", DanmuDownloadFormat.matchedExtension("a.DANUNI.V2.JSON"))
     }
 
     @Test

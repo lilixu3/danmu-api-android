@@ -1,0 +1,48 @@
+// Run with the upstream repository root and an empty sample directory as arguments.
+// Set DAN_ANY_TEST_SAMPLES to that directory for the Android format round-trip test.
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+
+const [upstream, samples] = process.argv.slice(2);
+assert(upstream && samples, 'Expected: node node-tests/dan-any-core-smoke.mjs <upstream> <samples>');
+const runtime = resolve('app/src/main/assets/nodejs-project');
+const work = mkdtempSync(join(tmpdir(), 'dan-any-v3-'));
+try {
+  const core = join(work, 'core');
+  cpSync(resolve(upstream, 'danmu_api'), core, { recursive: true });
+  cpSync(resolve(upstream, 'package.json'), join(core, 'package.json'));
+  symlinkSync(join(runtime, 'node_modules'), join(work, 'node_modules'));
+  const { installAssExport } = createRequire(import.meta.url)(join(runtime, 'app-ass-export.js'));
+  installAssExport(core);
+  const { convertDanAny, danAnyFormatCatalog, setDanAnyBackendForTest } =
+    await import(pathToFileURL(join(core, 'utils/dan-any.js')));
+  const { parseLocalDanmu } = await import(pathToFileURL(join(core, 'utils/local-danmu-parser.js')));
+  const input = { count: 1, comments: [{ p: '1.05,1,16777215,test', m: '测试示例,a' }] };
+  mkdirSync(samples, { recursive: true });
+  const save = (name, data) => writeFileSync(join(samples, name), data, { flag: 'wx' });
+  save('json', JSON.stringify(input));
+  assert.equal(danAnyFormatCatalog.length, 32);
+  for (const { format } of [...danAnyFormatCatalog, { format: 'xml' }, { format: 'ass' }]) {
+    const out = await convertDanAny(input, format, { assResolution: '720p' });
+    if (format === 'ass') assert.match(out.data, /PlayResX: 1280/);
+    const bytes = Buffer.from(out.type === 'json' ? JSON.stringify(out.data) : out.data);
+    assert.ok(bytes.length, format);
+    save(format, bytes);
+    if (format === 'xigua.pb') {
+      for (const backend of ['js', 'wasm']) {
+        setDanAnyBackendForTest(backend);
+        const parsed = await parseLocalDanmu(bytes, 'test.xigua.pb');
+        assert.equal(parsed.format, format);
+        assert.equal(parsed.comments[0].m, input.comments[0].m);
+      }
+      setDanAnyBackendForTest('auto');
+    }
+  }
+  console.log('35 core exports and Xigua JS/WASM imports OK');
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

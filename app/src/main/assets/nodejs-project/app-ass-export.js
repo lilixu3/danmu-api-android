@@ -14,7 +14,18 @@ let rendering = false;
 
 // Route only the core's recognized ASS branch to the worker. The core still
 // owns source lookup, authorization, format selection, styles and rendering.
-const assBranch = "if (format === 'ass') return convertAss(danmuData, envs);";
+const legacyAss = "if (format === 'ass') return convertAss(danmuData, envs);";
+const v3Ass = "if (format === 'ass' || format === 'generic.ass') return convertAss(danmuData, envs);";
+
+// Some v3 detectors have no candidate for their own Xigua Protobuf output.
+// Only use the declared adapter when detection failed and the suffix is explicit.
+function supportXiguaImport(source) {
+  const marker = 'if (!adapterId) return null;\n\n  await runtime.ensureAdapter(adapterId);';
+  if (!source.includes('export async function parseDanAny(') ||
+      !source.includes("'dan_any.adapter.xigua-pb'")) return source;
+  return source.replace(marker,
+    "if (!adapterId && /(?:^|\\.)xigua\\.pb$/i.test(filename)) adapterId = 'dan_any.adapter.xigua-pb';\n  " + marker);
+}
 
 function installAssExport(coreDirectory) {
   const url = pathToFileURL(path.join(coreDirectory, 'utils', 'dan-any.js')).href;
@@ -26,16 +37,20 @@ function installAssExport(coreDirectory) {
       const result = nextLoad(url, context);
       if (!converterUrls.has(url) || result.format !== 'module') return result;
       const source = Buffer.from(result.source).toString('utf8');
-      if (!source.includes(assBranch)) return result;
+      const branch = [legacyAss, v3Ass].find(code => source.includes(code));
+      if (!branch) return result;
       const helper = JSON.stringify(pathToFileURL(__filename).href);
-      return { ...result, source: source.replace(assBranch,
-        "if (format === 'ass') return renderAppAss(import.meta.url, danmuData, envs);") +
+      const legacy = branch === legacyAss;
+      const routed = branch.replace('convertAss(danmuData, envs)',
+        `renderAppAss(import.meta.url, danmuData, envs, ${legacy})`);
+      const adapted = legacy ? source : supportXiguaImport(source);
+      return { ...result, source: adapted.replace(branch, routed) +
         '\nimport { renderAppAss } from ' + helper + ';\n' };
     },
   });
 }
 
-async function renderAppAss(moduleUrl, data, envs) {
+async function renderAppAss(moduleUrl, data, envs, legacy = true) {
   const signal = requestSignals.getStore();
   signal?.throwIfAborted();
   while (rendering) await once(slot, 'available', { signal });
@@ -45,7 +60,7 @@ async function renderAppAss(moduleUrl, data, envs) {
   const abort = () => { void worker.terminate(); };
   try {
     const styles = Object.fromEntries(Object.entries(envs || {}).filter(([name]) => /^ass[A-Z]/.test(name)));
-    worker = new Worker(__filename, { workerData: { moduleUrl, data, styles } });
+    worker = new Worker(__filename, { workerData: { moduleUrl, data, styles, legacy } });
     signal?.addEventListener('abort', abort, { once: true });
     return await new Promise((resolve, reject) => {
       worker.once('message', resolve);
@@ -70,6 +85,10 @@ async function optimizeChunkCleanup(moduleUrl) {
   let entry;
   try {
     entry = fromCore.resolve('@dan-uni/dan-any/core/main/pure');
+    if (entry.endsWith('/@dan-uni/dan-any/compat/pure.mjs')) {
+      const ext = fromCore.resolve('@dan-uni/dan-any-ext-ass');
+      entry = createRequire(ext).resolve('@dan-uni/dan-any/core/main/pure');
+    }
   } catch (error) {
     if (['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(error.code)) return;
     throw error;
@@ -93,9 +112,12 @@ async function optimizeChunkCleanup(moduleUrl) {
   };
 }
 
-async function convertInWorker({ moduleUrl, data, styles }) {
+async function convertInWorker({ moduleUrl, data, styles, legacy }) {
   require('./runtime-polyfills.js');
-  await optimizeChunkCleanup(moduleUrl);
+  // The v3 ASS adapter has no UniDB chunks.
+  if (legacy) {
+    await optimizeChunkCleanup(moduleUrl);
+  }
   const { convertDanAny } = await import(moduleUrl);
   parentPort.postMessage(await convertDanAny(data, 'ass', styles));
 }

@@ -30,10 +30,12 @@ data class ApiEndpointConfig(
 
 object ApiTestCatalog {
 
-    private val commentFormatOptions = DanmuDownloadFormat.entries.map { it.value }
     private const val commentFormatHelper = "可选：核心支持的弹幕输出格式"
 
-    val endpoints: List<ApiEndpointConfig> = listOf(
+    fun endpointsFor(formats: List<DanmuDownloadFormat>): List<ApiEndpointConfig> =
+        buildEndpoints(formats.map { it.value })
+
+    private fun buildEndpoints(commentFormatOptions: List<String>): List<ApiEndpointConfig> = listOf(
         ApiEndpointConfig(
             key = "searchAnime",
             title = "搜索动漫",

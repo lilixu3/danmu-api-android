@@ -22,6 +22,11 @@ class EnvVarConfigLoaderTest {
 
         val definition = EnvVarConfigLoader.parseCatalogContent(source).single()
 
+        val v3 = EnvVarConfigLoader.parseCatalogContent(source, usesV3 = true).single()
+        assertEquals(34, v3.options.size)
+        assertEquals(true, "danuni.v3.bundle" in v3.options)
+        assertEquals(true, "danuni.v2.binpb" in v3.options)
+        assertEquals(true, "generic.delimited" in v3.options)
         assertEquals("DANMU_OUTPUT_FORMAT", definition.key)
         assertEquals(EnvType.SELECT, definition.type)
         assertEquals(

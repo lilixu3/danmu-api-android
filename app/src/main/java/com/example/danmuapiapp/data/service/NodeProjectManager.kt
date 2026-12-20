@@ -35,6 +35,15 @@ object NodeProjectManager {
     private const val OPTIONAL_REDIS_ENV_KEY = "LOCAL_REDIS_URL"
     private const val OPTIONAL_REDIS_ASSET_BASE = "nodejs-optional/redis/node_modules"
     const val CORE_RUNTIME_REQUIREMENTS_FILE = ".danmuapiapp-required-dependencies"
+    internal const val DAN_ANY = "@dan-uni/dan-any"
+    internal const val LEGACY_DAN_ANY = "@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any"
+    private const val DAN_ANY_VERSION = "3.4.2"
+    internal const val LEGACY_VERSION = "2.3.9"
+
+    // These releases include the same two legacy ESM entry points.
+    internal fun hasDanAnyBridge(version: String?): Boolean =
+        version == "3.4.1" || version == DAN_ANY_VERSION
+
     private val runtimeBundledDependencyVersions = linkedMapOf(
         "https-proxy-agent" to "7.0.6",
         "agent-base" to "7.1.4",
@@ -48,7 +57,9 @@ object NodeProjectManager {
         "pako" to "2.1.0",
         "brotli" to "1.3.3",
         "base64-js" to "1.5.1",
-        "@dan-uni/dan-any" to "2.3.9",
+        DAN_ANY to DAN_ANY_VERSION,
+        "@ani-uni/dan-any" to DAN_ANY_VERSION,
+        "@bufbuild/protobuf" to "2.17.0",
         "@dan-uni/dan-any-ext-ass" to "2.2.3",
         "@bokuweb/zstd-wasm" to "0.0.27",
         "base16384" to "1.0.0",
@@ -67,7 +78,15 @@ object NodeProjectManager {
         "pako" to listOf("index.js"),
         "brotli" to listOf("decompress.js", "dec/dictionary-data.js"),
         "base64-js" to listOf("index.js"),
-        "@dan-uni/dan-any" to listOf("dist/adapters.mjs", "dist/core/main/pure.mjs"),
+        DAN_ANY to listOf(
+            "dist/index.js", "dist/exports/adapters/catalog/index.js",
+            "dist/exports/adapters/generic/ass/index.js"
+        ),
+        "@ani-uni/dan-any" to listOf(
+            "dist/index.js", "moonbit-dist/full/dan-any-full.wasm",
+            "moonbit-dist/full/dan-any-full.gc.wasm"
+        ),
+        "@bufbuild/protobuf" to listOf("dist/esm/index.js"),
         "@dan-uni/dan-any-ext-ass" to listOf("dist/index.js"),
         "@bokuweb/zstd-wasm" to listOf("dist/common/index.node.js", "dist/common/zstd.wasm"),
         "base16384" to listOf("lib/index.js"),
@@ -107,7 +126,12 @@ object NodeProjectManager {
     internal fun bundledRuntimeDependencyExclusions(): Set<String> =
         androidRuntimeExcludedDependencies.toSet()
 
-    private fun requiredRuntimeDependencyFiles(): List<String> = listOf(
+    private val legacyBridgeFiles = listOf(
+        "$DAN_ANY/compat/adapters.mjs", "$DAN_ANY/compat/pure.mjs",
+        "$LEGACY_DAN_ANY/dist/adapters.mjs", "$LEGACY_DAN_ANY/dist/core/main/pure.mjs"
+    )
+
+    internal fun requiredRuntimeDependencyFiles(): List<String> = listOf(
         "data-uri-to-buffer/dist/index.js",
         "brotli/package.json",
         "brotli/decompress.js",
@@ -115,8 +139,11 @@ object NodeProjectManager {
         "@dan-uni/dan-any-ext-ass/dist/index.js",
         "@bokuweb/zstd-wasm/dist/common/index.node.js",
         "@bokuweb/zstd-wasm/dist/common/zstd.wasm",
-        "base16384/lib/index.js"
-    )
+        "base16384/lib/index.js",
+        "$LEGACY_DAN_ANY/package.json"
+    ) + legacyBridgeFiles + listOf(DAN_ANY, "@ani-uni/dan-any", "@bufbuild/protobuf").flatMap { name ->
+        runtimeDependencySentinelFiles.getValue(name).map { "$name/$it" }
+    }
 
     internal fun hasRequiredRuntimeDependencyFiles(targetNodeModulesDir: File): Boolean {
         if (!targetNodeModulesDir.exists() || !targetNodeModulesDir.isDirectory) return false
@@ -557,7 +584,7 @@ object NodeProjectManager {
             } else {
                 runtimeNodeModulesDir
             }
-            listOfNotNull(readInstalledPackageVersion(resolvedNodeModulesDir, name))
+            availableVersions(resolvedNodeModulesDir, name)
         }
     }
 
@@ -569,11 +596,23 @@ object NodeProjectManager {
         return collectMissingRuntimeDepsForCore(coreDir) { name ->
             val coreNodeModulesDir = File(coreDir, "node_modules")
             if (File(coreNodeModulesDir, name).exists()) {
-                listOfNotNull(readInstalledPackageVersion(coreNodeModulesDir, name))
+                availableVersions(coreNodeModulesDir, name)
             } else {
-                listOfNotNull(runtimeBundledDependencyVersions[name])
+                if (name == DAN_ANY) listOf(DAN_ANY_VERSION, LEGACY_VERSION)
+                else listOfNotNull(runtimeBundledDependencyVersions[name])
             }
         }
+    }
+
+    // A core-local package shadows the entire parent package. Never borrow
+    // legacy subpaths from a different installation when the bridge is absent.
+    private fun availableVersions(modules: File, name: String): List<String> {
+        val installed = readInstalledPackageVersion(modules, name) ?: return emptyList()
+        if (name == DAN_ANY && hasDanAnyBridge(installed) &&
+            legacyBridgeFiles.all { File(modules, it).isFile } &&
+            readInstalledPackageVersion(modules, LEGACY_DAN_ANY) == LEGACY_VERSION
+        ) return listOf(installed, LEGACY_VERSION)
+        return listOf(installed)
     }
 
     private fun collectMissingRuntimeDepsForCore(
@@ -583,13 +622,9 @@ object NodeProjectManager {
         val dependencies = runtimeDependenciesForCore(coreDir)
         if (dependencies.isEmpty()) return emptyList()
         return dependencies.mapNotNull { (name, version) ->
-            val installedVersion = installedVersions(name).firstOrNull { installed ->
-                    NpmVersionRange.isSatisfied(version, installed)
-                }
-            when {
-                installedVersion != null -> null
-                else -> "$name@$version"
-            }
+            // Pre-1.22.2 cores import the same legacy modules without declaring the ASS plug-in.
+            if (installedVersions(name).any { NpmVersionRange.isSatisfied(version, it) }) null
+            else "$name@$version"
         }.sorted()
     }
 
@@ -604,7 +639,7 @@ object NodeProjectManager {
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
         }.getOrNull()
-        if (installedVersion == runtimeBundledDependencyVersions[name]) {
+        if (installedVersion == runtimeBundledDependencyVersions[name] || (name == DAN_ANY && hasDanAnyBridge(installedVersion))) {
             val packageDir = File(nodeModulesDir, name)
             if (runtimeDependencySentinelFiles[name].orEmpty().any { relativePath ->
                     !File(packageDir, relativePath).isFile

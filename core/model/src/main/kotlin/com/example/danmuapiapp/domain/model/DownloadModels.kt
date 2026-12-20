@@ -6,6 +6,7 @@ enum class DanmuPayloadKind {
     Json,
     Xml,
     Ass,
+    Delimited,
     Binary
 }
 
@@ -14,7 +15,8 @@ enum class DanmuDownloadFormat(
     val label: String,
     val extension: String,
     val mimeType: String,
-    val payloadKind: DanmuPayloadKind
+    val payloadKind: DanmuPayloadKind,
+    val requiresV3: Boolean = false
 ) {
     Json(
         value = "json",
@@ -92,7 +94,38 @@ enum class DanmuDownloadFormat(
         extension = "vod.json",
         mimeType = "application/json",
         payloadKind = DanmuPayloadKind.Json
-    );
+    ),
+    AnimekoJson("animeko.json", "Animeko JSON", "animeko.json", "application/json", DanmuPayloadKind.Json, true),
+    BiliPb("bili.pb", "哔哩哔哩 Protobuf", "bili.pb", "application/octet-stream", DanmuPayloadKind.Binary, true),
+    BiliBstar("bili.pb.bstar", "哔哩哔哩国际版 Protobuf", "bili.pb.bstar.pb", "application/octet-stream", DanmuPayloadKind.Binary, true),
+    DanuniBundle("danuni.v3.bundle", "DanUni v3 Bundle", "danuni.v3.bundle.binpb", "application/octet-stream", DanmuPayloadKind.Binary, true),
+    IqiyiXml("iqiyi.xml", "爱奇艺 XML", "iqiyi.xml", "application/xml", DanmuPayloadKind.Xml, true),
+    IqiyiPb("iqiyi.pb", "爱奇艺 Protobuf", "iqiyi.pb", "application/octet-stream", DanmuPayloadKind.Binary, true),
+    TencentJson("tencent.json", "腾讯视频 JSON", "tencent.json", "application/json", DanmuPayloadKind.Json, true),
+    TencentPb("tencent.pb", "腾讯视频 Protobuf", "tencent.pb", "application/octet-stream", DanmuPayloadKind.Binary, true),
+    YoukuJson("youku.json", "优酷 JSON", "youku.json", "application/json", DanmuPayloadKind.Json, true),
+    MgtvJson("mgtv.json", "芒果 TV JSON", "mgtv.json", "application/json", DanmuPayloadKind.Json, true),
+    SohuJson("sohu.json", "搜狐视频 JSON", "sohu.json", "application/json", DanmuPayloadKind.Json, true),
+    LeshiJson("leshi.json", "乐视 JSON", "leshi.json", "application/json", DanmuPayloadKind.Json, true),
+    XiguaJson("xigua.json", "西瓜视频 JSON", "xigua.json", "application/json", DanmuPayloadKind.Json, true),
+    XiguaPb("xigua.pb", "西瓜视频 Protobuf", "xigua.pb", "application/octet-stream", DanmuPayloadKind.Binary, true),
+    MiguJson("migu.json", "咪咕视频 JSON", "migu.json", "application/json", DanmuPayloadKind.Json, true),
+    RenrenJson("renren.json", "人人视频 JSON", "renren.json", "application/json", DanmuPayloadKind.Json, true),
+    HongguoJson("hongguo.json", "红果短剧 JSON", "hongguo.json", "application/json", DanmuPayloadKind.Json, true),
+    MaiduiduiJson("maiduidui.json", "埋堆堆 JSON", "maiduidui.json", "application/json", DanmuPayloadKind.Json, true),
+    HanjutvJson("hanjutv.json", "韩剧 TV JSON", "hanjutv.json", "application/json", DanmuPayloadKind.Json, true),
+    AiyifanJson("aiyifan.json", "爱壹帆 JSON", "aiyifan.json", "application/json", DanmuPayloadKind.Json, true),
+    TucaoXml("tucao.xml", "吐槽 XML", "tucao.xml", "application/xml", DanmuPayloadKind.Xml, true),
+    LanercJson("lanerc.json", "Lanerc JSON", "lanerc.json", "application/json", DanmuPayloadKind.Json, true),
+    FiveDmJson("5dm.json", "5dm JSON", "5dm.json", "application/json", DanmuPayloadKind.Json, true),
+    Delimited("generic.delimited", "分隔文本 CSV", "generic.delimited.csv", "text/csv", DanmuPayloadKind.Delimited, true);
+
+    val canonicalValue: String
+        get() = when (this) {
+            DanuniJson -> "danuni.v2.json"
+            DanuniBinPb -> "danuni.v2.binpb"
+            else -> value
+        }
 
     val supportsPreview: Boolean
         get() = payloadKind != DanmuPayloadKind.Binary
@@ -100,21 +133,26 @@ enum class DanmuDownloadFormat(
     companion object {
         fun fromValueOrNull(raw: String?): DanmuDownloadFormat? {
             val value = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.value == value }
+            return entries.firstOrNull { it.value == value || it.canonicalValue == value }
         }
 
         fun fromValue(raw: String?): DanmuDownloadFormat {
             return fromValueOrNull(raw) ?: Xml
         }
 
+        private val suffixes = (entries.associateBy { it.extension } + mapOf(
+            "danuni.v2.json" to DanuniJson, "danuni.v2.binpb" to DanuniBinPb,
+            "danuni.v3.bundle" to DanuniBundle, "bili.pb.bstar" to BiliBstar
+        )).toList().sortedByDescending { it.first.length }
+
+        fun matchedExtension(fileName: String?): String? {
+            val name = fileName?.trim()?.lowercase().orEmpty()
+            return suffixes.firstOrNull { (ext, _) -> name == ext || name.endsWith(".$ext") }?.first
+        }
+
         fun fromFileName(fileName: String?): DanmuDownloadFormat? {
-            val normalized = fileName?.trim()?.lowercase().orEmpty()
-            if (normalized.isBlank()) return null
-            return entries
-                .sortedByDescending { it.extension.length }
-                .firstOrNull { format ->
-                    normalized == format.extension || normalized.endsWith(".${format.extension}")
-                }
+            val ext = matchedExtension(fileName) ?: return null
+            return suffixes.first { it.first == ext }.second
         }
     }
 }
@@ -303,6 +341,9 @@ data class DanmuDownloadSettings(
     val deleteSourceAfterImport: Boolean = false
 ) {
     fun format(): DanmuDownloadFormat = DanmuDownloadFormat.fromValue(defaultFormat)
+    fun formatFor(available: List<DanmuDownloadFormat>): DanmuDownloadFormat =
+        format().takeIf { it in available } ?: DanmuDownloadFormat.Xml.takeIf { it in available }
+        ?: available.firstOrNull() ?: DanmuDownloadFormat.Xml
     fun policy(): DownloadConflictPolicy = DownloadConflictPolicy.fromKey(conflictPolicy)
     fun throttle(): DownloadThrottlePreset = DownloadThrottlePreset.fromKey(throttlePreset)
 

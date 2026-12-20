@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.danmuapiapp.ui.common.formatByteSize
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,7 +29,13 @@ internal fun ApiDebugPane(viewModel: ApiTestViewModel, base: String, onCopy: (St
     var expanded by remember { mutableStateOf(false) }
     var rawBody by rememberSaveable { mutableStateOf("") }
     val values = remember { mutableStateMapOf<String, String>() }
-    val endpoint = viewModel.endpoints.firstOrNull { it.key == selectedKey }
+    val formats by viewModel.supportedFormats.collectAsStateWithLifecycle()
+    val endpoints = remember(formats) { ApiTestCatalog.endpointsFor(formats) }
+    val endpoint = endpoints.firstOrNull { it.key == selectedKey }
+    LaunchedEffect(endpoint) {
+        val options = endpoint?.params?.firstOrNull { it.name == "format" }?.options
+        if (options != null && values["format"] !in options) values.remove("format")
+    }
     var showFull by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(endpoint?.key) {
         values.clear()
@@ -47,7 +54,7 @@ internal fun ApiDebugPane(viewModel: ApiTestViewModel, base: String, onCopy: (St
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
                 ExposedDropdownMenu(expanded, { expanded = false }) {
-                    viewModel.endpoints.forEach { item ->
+                    endpoints.forEach { item ->
                         DropdownMenuItem(text = {
                             Column {
                                 Text(item.title, fontSize = 12.5.sp)

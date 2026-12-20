@@ -16,7 +16,7 @@ internal object DownloadRecordRecovery {
         "hongguo", "dandan", "dandanplay", "bahamut", "animeko", "custom")
 
     fun source(fileName: String, relativePath: String = ""): String {
-        val extension = DanmuDownloadFormat.fromFileName(fileName)?.extension
+        val extension = DanmuDownloadFormat.matchedExtension(fileName)
         val baseName = if (extension != null) fileName.dropLast(extension.length + 1) else fileName
         val platform = baseName.split(Regex("[_@.\\s-]+"))
             .asReversed().map(::canonicalSourceKey).firstOrNull { it in sources }

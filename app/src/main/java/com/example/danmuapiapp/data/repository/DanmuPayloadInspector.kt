@@ -1,6 +1,7 @@
 package com.example.danmuapiapp.data.repository
 
 import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
+import com.example.danmuapiapp.domain.model.DanmuPayloadKind
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -19,11 +20,9 @@ internal object DanmuPayloadInspector {
         format: DanmuDownloadFormat,
         contentType: String? = null
     ): DanmuPayloadInspection {
-        return when (format) {
-            DanmuDownloadFormat.Xml,
-            DanmuDownloadFormat.BiliXml -> inspectXml(payload, format)
-
-            DanmuDownloadFormat.Ass -> {
+        return when (format.payloadKind) {
+            DanmuPayloadKind.Xml -> inspectXml(payload, format)
+            DanmuPayloadKind.Ass -> {
                 if (!hasAssHeader(payload.copyOfRange(0, minOf(TEXT_PREFIX_LIMIT, payload.size)))) {
                     return invalid(format, "核心未返回 ASS 字幕，请检查核心版本和返回格式")
                 }
@@ -31,9 +30,20 @@ internal object DanmuPayloadInspector {
                 if (preview.parseError != null) invalid(format, preview.parseError.orEmpty())
                 else DanmuPayloadInspection(valid = true, count = preview.count)
             }
-            DanmuDownloadFormat.DanuniBinPb -> inspectBinary(payload, contentType)
-
-            else -> inspectJson(payload, format)
+            DanmuPayloadKind.Binary -> inspectBinary(payload, contentType, format)
+            DanmuPayloadKind.Delimited -> {
+                val count = payload.inputStream().bufferedReader().useLines { rows ->
+                    var validRows = 0
+                    for (line in rows) {
+                        if (line.isBlank()) continue
+                        if (!isDelimitedRow(line)) return invalid(format, "核心未返回时间和弹幕文本")
+                        validRows++
+                    }
+                    validRows
+                }
+                if (count == 0) invalid(format, "返回内容为空") else DanmuPayloadInspection(true, count)
+            }
+            DanmuPayloadKind.Json -> inspectJson(payload, format)
         }
     }
 
@@ -47,7 +57,10 @@ internal object DanmuPayloadInspector {
             .toString(Charsets.UTF_8)
             .removePrefix("\uFEFF")
             .trimStart()
-        if (!prefix.startsWith("<?xml") && !prefix.startsWith("<i")) {
+        if (format == DanmuDownloadFormat.IqiyiXml && !prefix.contains("<danmu>")) {
+            return invalid(format, "核心未返回爱奇艺 XML")
+        }
+        if (!prefix.startsWith("<?xml") && !prefix.startsWith("<i") && !prefix.startsWith("<danmu>")) {
             return invalid(format, "返回内容不是 XML")
         }
         val preview = runCatching {
@@ -132,47 +145,51 @@ internal object DanmuPayloadInspector {
                 nonNegativeInt(obj, "danum") ?: comments.length()
             }
 
-            DanmuDownloadFormat.Xml,
-            DanmuDownloadFormat.BiliXml,
-            DanmuDownloadFormat.Ass,
-            DanmuDownloadFormat.DanuniBinPb -> return invalid(format, "格式检查器调用错误")
+            else -> {
+                val schema = DanAnyJson[format] ?: return invalid(format, "未知弹幕结构")
+                val rows = schema.rows(root) ?: return invalid(format, "返回内容与所选弹幕格式不匹配")
+                schema.count(rows)
+            }
         }
         return DanmuPayloadInspection(valid = true, count = count)
     }
 
     private fun inspectBinary(
         payload: ByteArray,
-        contentType: String?
+        contentType: String?,
+        format: DanmuDownloadFormat
     ): DanmuPayloadInspection {
         if (payload.isEmpty()) {
-            return invalid(DanmuDownloadFormat.DanuniBinPb, "返回内容为空")
+            return invalid(format, "返回内容为空")
         }
         val normalizedType = contentType
             ?.substringBefore(';')
             ?.trim()
             ?.lowercase()
             .orEmpty()
-        val prefix = payload
-            .take(TEXT_PREFIX_LIMIT)
-            .toByteArray()
-            .toString(Charsets.UTF_8)
-            .removePrefix("\uFEFF")
-            .trimStart()
-        if (
-            normalizedType == "application/json" ||
-            normalizedType == "application/xml" ||
-            prefix.startsWith('{') ||
-            prefix.startsWith('[') ||
-            prefix.startsWith("<?xml") ||
-            prefix.startsWith("<i")
+        if (normalizedType.startsWith("text/") || normalizedType == "application/json" ||
+            normalizedType == "application/xml" || !isBinaryPrefix(payload)
         ) {
             return invalid(
-                DanmuDownloadFormat.DanuniBinPb,
-                "核心返回了文本内容，可能尚未支持 DanUni Protobuf"
+                format,
+                "核心返回了文本内容，可能尚未支持该二进制格式"
             )
         }
         return DanmuPayloadInspection(valid = true)
     }
+
+    internal fun isBinaryPrefix(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        val prefix = String(bytes, 0, minOf(TEXT_PREFIX_LIMIT, bytes.size), Charsets.UTF_8)
+            .removePrefix("\uFEFF").trimStart()
+        // 0x0a is a Protobuf field tag as well as a newline. A length byte
+        // equal to '[' or '{' must not make a valid binary record look like JSON.
+        if (bytes[0] == 0x0a.toByte() && bytes.take(24).any { it in 0..8 || it in 14..31 || it < 0 }) return true
+        return !prefix.startsWith('{') && !prefix.startsWith('[') && !prefix.startsWith('<')
+    }
+
+    internal fun isDelimitedRow(line: String): Boolean =
+        ',' in line && line.substringBefore(',').trim().removePrefix("\uFEFF").toDoubleOrNull()?.isFinite() == true
 
     private fun nonNegativeInt(obj: JSONObject, key: String): Int? {
         if (!obj.has(key)) return null

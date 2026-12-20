@@ -28,7 +28,11 @@ class LocalLibraryAssociationTest {
         assertTrue(removed.importedToLocal)
         assertEquals("movie", removed.mediaType)
         assertEquals(both, reconcileLocalLibraryRecord(both, "root", null, false, "", 400))
-        val restored = Json.decodeFromString<DanmuDownloadRecord>(Json.encodeToString(DanmuDownloadRecord.serializer(), both))
+        // Match DanmuDownloadStore. Omitting dynamic timestamp defaults makes this race the next millisecond.
+        val storeJson = Json { encodeDefaults = true }
+        val restored = storeJson.decodeFromString<DanmuDownloadRecord>(
+            storeJson.encodeToString(DanmuDownloadRecord.serializer(), both)
+        )
         assertEquals(both, restored)
     }
 

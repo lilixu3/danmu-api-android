@@ -99,11 +99,12 @@ import java.util.Locale
     var advanced by rememberSaveable { mutableStateOf(false) }
     var showFormat by rememberSaveable { mutableStateOf(false) }
     var showAss by rememberSaveable { mutableStateOf(false) }
-    if (showFormat) DownloadFormatDialog(vm.selectedFormat, { showFormat = false }) {
+    val formats by vm.supportedFormats.collectAsStateWithLifecycle()
+    if (showFormat) DownloadFormatDialog(vm.selectedFormat, formats, { showFormat = false }) {
         vm.updateFormat(it)
         showFormat = false
     }
-    if (showAss) AssExportSettingsDialog(onDismiss = { showAss = false })
+    if (showAss && DanmuDownloadFormat.Ass in formats) AssExportSettingsDialog(onDismiss = { showAss = false })
     val anime = vm.currentAnime
     val searchListState = rememberLazyListState()
     val episodeListState = key(anime?.animeId) { rememberLazyListState() }

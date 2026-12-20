@@ -240,8 +240,11 @@ fun ApiTestScreen(onBack: () -> Unit, viewModel: ApiTestViewModel = hiltViewMode
     BackHandler(enabled = route != "test", onBack = back)
     if (showConnection) ApiConnectionDialog(base, { customBase = it }, localBase, lanBase, { showConnection = false })
     if (showLogs) ApiLogsDialog(viewModel, copy, exportText, { showLogs = false })
-    exportInsight?.let { insight -> ApiTestExportDialog(insight, viewModel.isExportingDanmu || pendingExport != null,
-        { exportInsight = null }, { format -> exportInsight = null; viewModel.prepareDanmuExport(base, insight, format) }) }
+    exportInsight?.let { insight ->
+        val formats by viewModel.supportedFormats.collectAsStateWithLifecycle()
+        ApiTestExportDialog(insight, formats, viewModel.isExportingDanmu || pendingExport != null,
+            { exportInsight = null }, { format -> exportInsight = null; viewModel.prepareDanmuExport(base, insight, format) })
+    }
 }
 
 @Composable

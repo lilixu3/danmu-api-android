@@ -45,26 +45,15 @@ class LocalDanmuPreviewLoader @Inject constructor(
         val formatHint = ref.format.lowercase(Locale.ROOT).ifBlank {
             ref.displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         }
+        val format = DanmuDownloadFormat.fromFileName(ref.displayName)
+            ?: DanmuDownloadFormat.fromValueOrNull(formatHint)
+        if (format != null) {
+            return DanmuFilePreviewParser.parse(input, format, ref.displayName, ref.displayName, ref.sizeBytes, limit)
+        }
         return when (formatHint) {
-            "ass", "ssa" -> parseAssPreview(input, ref.displayName, ref.displayName, ref.sizeBytes, limit)
+            "ssa", "generic.ass" -> parseAssPreview(input, ref.displayName, ref.displayName, ref.sizeBytes, limit)
                 .copy(formatLabelOverride = formatHint.uppercase(Locale.ROOT))
-            "xml", "bili.xml" -> DanmuFilePreviewParser.parse(
-                input = input,
-                format = DanmuDownloadFormat.BiliXml,
-                fileName = ref.displayName,
-                relativePath = ref.displayName,
-                bytes = ref.sizeBytes,
-                previewLimit = limit
-            )
-            "json", "artplayer.json", "baha.json", "danuni.json", "ddplay.json", "dplayer.json", "vod.json" ->
-                DanmuFilePreviewParser.parse(
-                    input = input,
-                    format = DanmuDownloadFormat.Json,
-                    fileName = ref.displayName,
-                    relativePath = ref.displayName,
-                    bytes = ref.sizeBytes,
-                    previewLimit = limit
-                )
+            "pb", "binpb", "bundle", "bstar", "gz" -> error("二进制或压缩弹幕请通过本地弹幕库预览")
             else -> parseTextPreview(ref, input, limit, formatHint)
         }
     }

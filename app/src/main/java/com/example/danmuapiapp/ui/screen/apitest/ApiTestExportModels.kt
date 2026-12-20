@@ -15,7 +15,8 @@ sealed interface DanmuExportTarget {
 enum class DanmuExportGroup(val label: String) {
     General("通用格式"),
     Player("播放器格式"),
-    Advanced("高级格式")
+    Advanced("高级格式"),
+    Platform("平台格式")
 }
 
 data class ApiTestExportOption(
@@ -45,7 +46,16 @@ object ApiTestExportCatalog {
         ApiTestExportOption(DanmuDownloadFormat.BiliXml, DanmuExportGroup.Advanced, "Bilibili XML（DanUni）"),
         ApiTestExportOption(DanmuDownloadFormat.DanuniJson, DanmuExportGroup.Advanced, "DanUni JSON"),
         ApiTestExportOption(DanmuDownloadFormat.DanuniBinPb, DanmuExportGroup.Advanced, "DanUni Protobuf")
-    )
+    ) + DanmuDownloadFormat.entries.filter { it.requiresV3 }.map {
+        val group = when (it) {
+            DanmuDownloadFormat.DanuniBundle, DanmuDownloadFormat.Delimited -> DanmuExportGroup.Advanced
+            else -> DanmuExportGroup.Platform
+        }
+        ApiTestExportOption(it, group, it.label)
+    }
+
+    fun groupsFor(formats: List<DanmuDownloadFormat>) =
+        options.filter { it.format in formats }.groupBy { it.group }
 }
 
 internal fun buildDanmuExportUrl(

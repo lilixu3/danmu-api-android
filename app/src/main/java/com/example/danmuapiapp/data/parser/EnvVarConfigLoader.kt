@@ -8,6 +8,7 @@ import com.example.danmuapiapp.data.util.DotEnvCodec
 import com.example.danmuapiapp.data.util.ShellUtils.shellQuote
 import com.example.danmuapiapp.domain.model.RunMode
 import com.example.danmuapiapp.domain.model.EnvType
+import com.example.danmuapiapp.domain.model.DanmuDownloadFormat
 import com.example.danmuapiapp.domain.model.EnvVarDef
 import java.io.File
 
@@ -34,7 +35,46 @@ object EnvVarConfigLoader {
     fun loadCatalog(context: Context, env: Map<String, String> = emptyMap()): List<EnvVarDef> {
         val variant = selectedVariant(context)
         val content = readEnvsJs(context, variant) ?: return emptyList()
-        return runCatching { parseCatalogContent(content, env) }.getOrElse { emptyList() }
+        val usesV3 = usesAdapterCatalog(NodeProjectManager.coreDir(context, variant))
+        return runCatching { parseCatalogContent(content, env, usesV3) }.getOrElse { emptyList() }
+    }
+
+    // Earlier PR installs could have a generated package.json unrelated to the converter.
+    private fun usesAdapterCatalog(directory: File): Boolean {
+        val converter = File(directory, "utils/dan-any.js")
+        val header = runCatching {
+            converter.bufferedReader().use { it.readLinesPrefix() }
+        }.getOrNull().orEmpty()
+        return when {
+            "@dan-uni/dan-any/adapters/catalog" in header -> true
+            "@dan-uni/dan-any/core/main/pure" in header -> false
+            else -> "@ani-uni/dan-any" in NodeProjectManager.readCoreDependencies(directory)
+        }
+    }
+
+    private fun java.io.Reader.readLinesPrefix(): String {
+        val buffer = CharArray(4096)
+        return String(buffer, 0, read(buffer).coerceAtLeast(0))
+    }
+
+    internal val basicFormats = listOf(DanmuDownloadFormat.Json, DanmuDownloadFormat.Xml)
+
+    internal fun exportFormats(directory: File): List<DanmuDownloadFormat> {
+        val root = listOf(File(directory, "danmu_api"), File(directory, "danmu-api"), directory)
+            .firstOrNull { File(it, "configs/envs.js").isFile } ?: directory
+        val v3 = usesAdapterCatalog(root)
+        val declared = runCatching {
+            val source = File(root, "configs/envs.js").readText()
+            parseCatalogContent(source, usesV3 = v3).firstOrNull { it.key == "DANMU_OUTPUT_FORMAT" }
+                ?.options?.mapNotNull(DanmuDownloadFormat::fromValueOrNull)
+        }.getOrNull()
+        if (!declared.isNullOrEmpty()) return DanmuDownloadFormat.entries.filter { it in declared }
+        if (v3) return DanmuDownloadFormat.entries
+        val dependencies = NodeProjectManager.readCoreDependencies(root)
+        if (NodeProjectManager.DAN_ANY !in dependencies) return basicFormats
+        return DanmuDownloadFormat.entries.filter {
+            !it.requiresV3 && (it != DanmuDownloadFormat.Ass || "@dan-uni/dan-any-ext-ass" in dependencies)
+        }
     }
 
     fun loadDefaultValues(context: Context): Map<String, String> {
@@ -128,7 +168,11 @@ object EnvVarConfigLoader {
         return if (result.ok) result.stdout else null
     }
 
-    internal fun parseCatalogContent(content: String, env: Map<String, String> = emptyMap()): List<EnvVarDef> {
+    internal fun parseCatalogContent(
+        content: String,
+        env: Map<String, String> = emptyMap(),
+        usesV3: Boolean = false
+    ): List<EnvVarDef> {
         val allowedSources = extractStaticArray(content, "ALLOWED_SOURCES")
         val allowedPlatforms = extractStaticArray(content, "ALLOWED_PLATFORMS")
         val vodPlatforms = extractStaticArray(content, "VOD_ALLOWED_PLATFORMS")
@@ -139,7 +183,10 @@ object EnvVarConfigLoader {
             "this.ALLOWED_PLATFORMS" to allowedPlatforms,
             "this.VOD_ALLOWED_PLATFORMS" to vodPlatforms,
             "this.MERGE_ALLOWED_SOURCES" to mergeSources,
-            "danAnyFormats" to DAN_ANY_OUTPUT_FORMATS,
+            "danAnyFormats" to if (usesV3) {
+                DanmuDownloadFormat.entries.filter { it.requiresV3 || it.value in DAN_ANY_OUTPUT_FORMATS }
+                    .map { it.canonicalValue }
+            } else DAN_ANY_OUTPUT_FORMATS,
             "platformOptions" to titlePlatformOptions(allowedPlatforms, mergeSources, env),
         )
 

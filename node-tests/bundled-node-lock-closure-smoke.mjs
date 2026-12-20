@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -71,11 +73,24 @@ function scanRuntimeNoise(directory) {
 scanRuntimeNoise(nodeModulesRoot);
 assert.deepEqual(runtimeNoise, [], `基础运行时混入非运行时文件：${runtimeNoise.slice(0, 20).join(', ')}`);
 
+// Cores before and after the introduction of the ASS extension use these same v2 imports.
+const fromRuntime = createRequire(resolve(projectRoot, 'main.js'));
+const fromAss = createRequire(fromRuntime.resolve('@dan-uni/dan-any-ext-ass'));
+for (const [subpath, symbol] of [['core/main/pure', 'UniDB'], ['adapters', 'DdplayAdapter']]) {
+  const name = '@dan-uni/dan-any/' + subpath;
+  const legacy = await import(pathToFileURL(fromRuntime.resolve(name)));
+  const nested = await import(pathToFileURL(fromAss.resolve(name).replace(/\.cjs$/, '.mjs')));
+  assert.equal(typeof legacy[symbol], 'function');
+  assert.equal(legacy[symbol], nested[symbol]);
+}
+const { adapterCatalog } = await import(pathToFileURL(fromRuntime.resolve('@dan-uni/dan-any/adapters/catalog')));
+assert.ok(adapterCatalog.some(item => item.npmPath === 'adapters/generic/ass'));
+
 // dan-any CJS 产物的 fast-xml-builder interop 在 Node 24 require(esm) 下
 // 会把 ESM namespace 塞进 .default；refresh 流程必须已应用防护补丁。
-for (const entry of readdirSync(resolve(nodeModulesRoot, '@dan-uni/dan-any/dist'), { withFileTypes: true })) {
+for (const entry of readdirSync(resolve(nodeModulesRoot, '@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any/dist'), { withFileTypes: true })) {
   if (!entry.name.startsWith('adapters-') || !entry.name.endsWith('.cjs')) continue;
-  const text = readFileSync(resolve(nodeModulesRoot, '@dan-uni/dan-any/dist', entry.name), 'utf8');
+  const text = readFileSync(resolve(nodeModulesRoot, '@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any/dist', entry.name), 'utf8');
   assert(
     !text.includes('new o.default('),
     `${entry.name} 缺少 fast-xml-builder interop 防护补丁（Node24 require(esm) 兼容）`,

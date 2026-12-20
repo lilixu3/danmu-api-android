@@ -370,7 +370,7 @@ class DanmuDownloadRepositoryImpl @Inject constructor(
                 ?.trim()
                 ?.lowercase()
                 .orEmpty()
-            if (resolvedFormat.isNotBlank() && resolvedFormat != input.format.value) {
+            if (resolvedFormat.isNotBlank() && DanmuDownloadFormat.fromValueOrNull(resolvedFormat) != input.format) {
                 error(
                     "核心实际返回格式为 $resolvedFormat，与请求的 ${input.format.value} 不一致"
                 )

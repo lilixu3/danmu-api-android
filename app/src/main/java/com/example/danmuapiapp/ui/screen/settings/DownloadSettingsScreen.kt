@@ -36,6 +36,8 @@ import com.example.danmuapiapp.ui.screen.tools.ToolDirectoryPicker
 @Composable
 fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val formats by viewModel.supportedFormats.collectAsStateWithLifecycle()
+    val selectedFormat = settings.formatFor(formats)
     val context = LocalContext.current
     var path by rememberSaveable(settings.saveDirPath) { mutableStateOf(settings.saveDirPath.ifBlank { "/storage/emulated/0/Download/弹幕下载" }) }
     var template by rememberSaveable(settings.fileNameTemplate) { mutableStateOf(settings.fileNameTemplate) }
@@ -104,15 +106,15 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
             }
 
             SettingsGroup(title = "文件输出") {
-                SettingsValueItem(title = "导出格式", value = settings.format().label, icon = Icons.Rounded.Description,
+                SettingsValueItem(title = "导出格式", value = selectedFormat.label, icon = Icons.Rounded.Description,
                     onClick = { showFormat = true })
                 SettingsDivider()
-                if (settings.format() == DanmuDownloadFormat.Ass) {
+                if (selectedFormat == DanmuDownloadFormat.Ass) {
                     SettingsItem(title = "ASS 字幕样式", subtitle = "字体、字号、不透明度、显示区域与时长",
                         icon = Icons.Rounded.Tune, onClick = { showAss = true })
                     SettingsDivider()
                 }
-                SettingsItem(title = "文件命名", subtitle = renderFileNameTemplatePreview(settings.fileNameTemplate, settings.format()),
+                SettingsItem(title = "文件命名", subtitle = renderFileNameTemplatePreview(settings.fileNameTemplate, selectedFormat),
                     icon = Icons.Rounded.Edit, onClick = { template = settings.fileNameTemplate; showTemplate = true })
                 SettingsDivider()
                 SettingsValueItem(title = "同名文件", value = settings.policy().label, icon = Icons.Rounded.FileCopy,
@@ -181,7 +183,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
                 }
                 OutlinedTextField(value = template, onValueChange = { template = it }, label = { Text("文件名模板") },
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                SettingsHintCard("预览：${renderFileNameTemplatePreview(template, settings.format())}")
+                SettingsHintCard("预览：${renderFileNameTemplatePreview(template, selectedFormat)}")
                 Text("可用变量：{animeTitle} {episodeTitle} {episodeNo} {episodeNo2} {episodeId} {source} {format} {ext} {date}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { template = DanmuDownloadSettings().fileNameTemplate }) { Text("恢复默认模板") }
@@ -190,8 +192,8 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
             AppGlassPrimaryButton(onClick = { viewModel.setFileNameTemplate(template); showTemplate = false }) { Text("保存模板") }
         }, dismissButton = { AppGlassButton(onClick = { showTemplate = false }) { Text("取消") } })
 
-    if (showAss) AssExportSettingsDialog({ showAss = false }, viewModel)
-    if (showFormat) DownloadFormatDialog(settings.format(), { showFormat = false }) {
+    if (showAss && DanmuDownloadFormat.Ass in formats) AssExportSettingsDialog({ showAss = false }, viewModel)
+    if (showFormat) DownloadFormatDialog(selectedFormat, formats, { showFormat = false }) {
         viewModel.setDefaultFormat(it)
         showFormat = false
     }
@@ -215,9 +217,14 @@ fun DownloadSettingsScreen(onBack: () -> Unit, viewModel: DownloadSettingsViewMo
 }
 
 @Composable
-internal fun DownloadFormatDialog(selected: DanmuDownloadFormat, onDismiss: () -> Unit, onSelect: (DanmuDownloadFormat) -> Unit) {
+internal fun DownloadFormatDialog(
+    selected: DanmuDownloadFormat,
+    formats: List<DanmuDownloadFormat>,
+    onDismiss: () -> Unit,
+    onSelect: (DanmuDownloadFormat) -> Unit
+) {
     DownloadChoiceDialog("导出格式", "选择默认保存的弹幕文件格式",
-        DanmuDownloadFormat.entries.map { it.value to "${it.label}（.${it.extension}）" }, selected.value, onDismiss) {
+        formats.map { it.value to "${it.label}（.${it.extension}）" }, selected.value, onDismiss) {
         onSelect(DanmuDownloadFormat.fromValue(it))
     }
 }

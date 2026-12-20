@@ -155,7 +155,7 @@ class PullRequestMergeService @Inject constructor(
             val coreDirectory = locateCoreDirectory(workTree)
                 ?: throw IOException("合并结果中未找到有效的 danmu_api 核心目录")
             onProgress("正在整理合并后的核心文件", null)
-            copyCoreTree(coreDirectory, destination, coroutineJob)
+            copyCoreTree(workTree, coreDirectory, destination, coroutineJob)
             val version = NodeProjectManager.readCoreVersion(destination)
 
             PullRequestStackResult(
@@ -379,7 +379,7 @@ class PullRequestMergeService @Inject constructor(
         }
     }
 
-    private fun copyCoreTree(source: File, destination: File, job: Job?) {
+    private fun copyCoreTree(workTree: File, source: File, destination: File, job: Job?) {
         if (!destination.exists() && !destination.mkdirs()) {
             throw IOException("无法创建 PR 核心暂存目录")
         }
@@ -419,6 +419,13 @@ class PullRequestMergeService @Inject constructor(
 
         source.listFiles().orEmpty().forEach { child ->
             copyEntry(child, File(destination, child.name))
+        }
+        // The upstream PR may change only the repository-level dependency list.
+        // Keep the same package metadata as an installation from a core archive.
+        val rootManifest = File(workTree, "package.json")
+        val targetManifest = File(destination, "package.json")
+        if (source != workTree && !targetManifest.exists() && rootManifest.isFile) {
+            copyEntry(rootManifest, targetManifest)
         }
     }
 
