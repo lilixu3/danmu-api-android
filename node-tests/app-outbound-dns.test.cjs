@@ -128,3 +128,44 @@ test('Douban uses its own TLS policy and unapproved hosts stay outside the allow
   for(const host of ['api.tripdata.app','rankv21.tripdata.app','accounts.douban.com','img3.doubanio.com'])await assert.rejects(resolver.resolve(host),/not allowed/);
  }finally{resolver.close();}
 });
+
+test('core lookup only re-resolves entirely synthetic answers for known hosts and fails closed', async t => {
+  const dns = require('node:dns/promises');
+  const { installCoreDnsLookup } = require('../app/src/main/assets/nodejs-project/app-outbound-dns.js');
+  const options = { all:true, verbatim:true };
+  const host = 'api.pleasfun.com';
+  const fake = [{ address:'198.18.0.27', family:4 }, { address:'2001:2::79', family:6 }];
+  let system = fake;
+  const original = t.mock.method(dns, 'lookup', async () => system);
+  let calls = 0;
+  let reply = [{address:'1.1.1.1'}];
+  const config = { dohUrl:'https://resolver.invalid/dns-query', connectTimeoutMs:1000 };
+  const restore = installCoreDnsLookup(() => config, { exchange:async (endpoint, query) => {
+    assert.equal(endpoint, config.dohUrl);
+    calls++;
+    if (!reply) throw new Error('unavailable');
+    const type = query.readUInt16BE(query.length - 4);
+    return { ttl:0, records:type === 1 ? reply.map(item => ({...item, name:host, type})) : [] };
+  } });
+  try {
+    assert.equal(await dns.lookup('unknown.test', options), fake);
+    assert.equal(await dns.lookup(host, {all:true}), fake);
+    for (const address of ['10.0.0.1','127.0.0.1','192.168.0.1','1.1.1.1']) {
+      system = [...fake, {address, family:4}];
+      assert.equal(await dns.lookup(host, options), system);
+    }
+    assert.equal(calls, 0);
+    system = fake;
+    assert.deepEqual(await dns.lookup(host, options), [{address:'1.1.1.1', family:4}]);
+    assert.equal(calls, 2);
+    for (reply of [[{address:'1.1.1.1'},{address:'10.0.0.1'}], fake, [], null]) {
+      await assert.rejects(dns.lookup(host, options), {code:'ENOTFOUND'});
+    }
+    for (const address of ['2001:2::1', '2001:2:0:1::1', '2001:0002:0000:0000:0000:0000:0000:0001']) {
+      assert.equal(publicAddress(address), false);
+    }
+  } finally {
+    restore();
+    assert.equal(dns.lookup, original);
+  }
+});

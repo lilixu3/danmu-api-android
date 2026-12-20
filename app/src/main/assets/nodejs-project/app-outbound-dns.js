@@ -2,6 +2,7 @@
 const { randomInt } = require('node:crypto');
 const { isIP, SocketAddress } = require('node:net');
 const { request: httpsRequest } = require('node:https');
+const dns = require('node:dns/promises');
 
 const POLICIES = new Map([
   ['api.gamer.com.tw', { source:'bahamut', ech:true, shared:true }],
@@ -24,6 +25,20 @@ const BOOTSTRAP = new Map([
   ['cloudflare-dns.com', ['104.16.248.249','2606:4700::6810:f8f9','104.16.249.249','2606:4700::6810:f9f9']],
   ['dns.google', ['8.8.8.8','2001:4860:4860::8888','8.8.4.4','2001:4860:4860::8844']],
 ]);
+// Only known source hosts may be re-resolved. Do not send user-provided
+// URLs, private service names or proxy hostnames to a public DNS provider.
+const SOURCE_HOSTS = new Set([
+  ...POLICIES.keys(), 'api.bgm.tv', 'api.bilibili.com', 'api.so.360kan.com',
+  'pbaccess.video.qq.com', 'search.youku.com', 'mesh.if.iqiyi.com', 'mobileso.bz.mgtv.com',
+  'hxqapi.hiyun.tv', 'api.xiawen.tv', 'api.pleasfun.com', 'api.gorafie.com',
+  'api.cluuid.cn', 'api.rrmj.plus',
+]);
+function syntheticAddress(address) {
+  if (isIP(address) === 4) return /^198\.(18|19)\./.test(address);
+  if (isIP(address) !== 6) return false;
+  // 2001:2::/48, including expanded IPv6 answers.
+  return /^2001:2:(?:0:|:)/i.test(new SocketAddress({ address, family:'ipv6' }).address);
+}
 function publicAddress(address) {
   if (isIP(address) === 4) {
     const [a,b,c] = address.split('.').map(Number);
@@ -35,7 +50,42 @@ function publicAddress(address) {
   if (isIP(address) !== 6) return false;
   // Only IPv6 global unicast; excludes ULA, link-local, mapped IPv4 and multicast.
   const normalized = new SocketAddress({ address, family:'ipv6' }).address;
-  return /^[23]/.test(normalized) && !/^2001:db8(?=:|$)/i.test(normalized);
+  return /^[23]/.test(normalized) && !/^2001:db8(?=:|$)/i.test(normalized) && !syntheticAddress(normalized);
+}
+
+// The core validates all DNS answers before fetch, then pins the connection.
+// Only replace an entirely synthetic answer to that specific lookup. A failed
+// re-query must never let the core fall back to an unpinned connection.
+function installCoreDnsLookup(readConfig, { exchange } = {}) {
+  const original = dns.lookup;
+  let resolver, stopped = false;
+  async function lookup(host, options) {
+    const records = await original(host, options);
+    if (stopped || !options?.all || !options.verbatim || !SOURCE_HOSTS.has(host) ||
+        !records.length || !records.every(record => syntheticAddress(record.address))) return records;
+    const { dohUrl = '', connectTimeoutMs = 3000 } = readConfig() || {};
+    if (!resolver || resolver.config.dohUrl !== dohUrl || resolver.config.connectTimeoutMs !== connectTimeoutMs) {
+      resolver?.close();
+      resolver = new NativeResolver({ dohUrl, connectTimeoutMs }, { exchange });
+    }
+    try {
+      const signal = AbortSignal.timeout(connectTimeoutMs);
+      const answers = await Promise.all([1, 28].map(type => resolver.records(host, type, signal)));
+      const addresses = answers.flat().map(record => record.address);
+      if (addresses.length && addresses.every(publicAddress)) {
+        return interleaveAddresses(addresses).map(address => ({ address, family:isIP(address) }));
+      }
+    } catch {
+      // Preserve the core's DNS failure path even for a timeout or malformed reply.
+    }
+    throw Object.assign(new Error('No validated public DNS answer for ' + host), { code:'ENOTFOUND' });
+  }
+  dns.lookup = lookup;
+  return () => {
+    stopped = true;
+    if (dns.lookup === lookup) dns.lookup = original;
+    resolver?.close();
+  };
 }
 function wireQuery(host, type, id = randomInt(65536)) {
   const labels = host.toLowerCase().replace(/\.$/, '').split('.');
@@ -320,4 +370,4 @@ class NativeResolver {
   }
   close() {this.stopper.abort();this.cache.clear();this.chains.clear();this.cloudflareFrontend=null;}
 }
-module.exports={NativeResolver,POLICIES,publicAddress,wireQuery,parseDNS,serviceRecord,alpnList,addressHints,interleaveAddresses,isECHRejection,echPublicNames,waitFor};
+module.exports={installCoreDnsLookup,NativeResolver,POLICIES,publicAddress,wireQuery,parseDNS,serviceRecord,alpnList,addressHints,interleaveAddresses,isECHRejection,echPublicNames,waitFor};

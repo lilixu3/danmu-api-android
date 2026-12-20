@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -75,11 +77,53 @@ assert.deepEqual(runtimeNoise, [], `基础运行时混入非运行时文件：${
 
 // Cores before and after the introduction of the ASS extension use these same v2 imports.
 const fromRuntime = createRequire(resolve(projectRoot, 'main.js'));
-// The core loads the standalone package dynamically, even with native fetch.
+// Creating an Agent alone does not exercise the dispatcher's handler API.
+// Use the same dynamic import and pinned lookup as the core on the target Node.
 const { Agent } = await import(pathToFileURL(fromRuntime.resolve('undici')));
-const dispatcher = new Agent();
-assert.equal(typeof dispatcher.dispatch, 'function');
-await dispatcher.close();
+const { installBridge } = fromRuntime('./app-outbound-bridge.js');
+const seen = [];
+const server = createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  seen.push([req.method, Buffer.concat(chunks).toString()]);
+  res.end('ok');
+});
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const bridge = installBridge();
+let lookups = 0;
+const dispatcher = new Agent({ connect: {
+  lookup(host, options, callback) {
+    assert.equal(host, 'pinned.invalid');
+    lookups++;
+    if (options.all) callback(null, [{ address: '127.0.0.1', family: 4 }]);
+    else callback(null, '127.0.0.1', 4);
+  },
+} });
+try {
+  const port = server.address().port;
+  const requests = [];
+  for (const pinned of [false, true]) {
+    const host = pinned ? 'pinned.invalid' : '127.0.0.1';
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']) {
+      const body = ['POST', 'PUT', 'PATCH'].includes(method) ? '弹幕' : undefined;
+      const res = await fetch('http://' + host + ':' + port + '/', {
+        method, body, redirect: 'manual', signal: AbortSignal.timeout(5000),
+        ...(pinned ? { dispatcher } : {}),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), method === 'HEAD' ? '' : 'ok');
+      requests.push([method, body ?? '']);
+    }
+  }
+  assert(lookups > 0, '核心指定的地址解析必须生效');
+  assert.deepEqual(seen, requests);
+} finally {
+  bridge.stop();
+  server.closeAllConnections();
+  await dispatcher.close();
+  await new Promise(resolve => server.close(resolve));
+}
 const fromAss = createRequire(fromRuntime.resolve('@dan-uni/dan-any-ext-ass'));
 for (const [subpath, symbol] of [['core/main/pure', 'UniDB'], ['adapters', 'DdplayAdapter']]) {
   const name = '@dan-uni/dan-any/' + subpath;

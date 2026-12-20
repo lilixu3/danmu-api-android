@@ -230,3 +230,31 @@ test('explicit core inheritance suppresses an old enhanced choice without disabl
  assert.equal(eligible(new URL('https://api.gamer.com.tw/x'),snapshot,{}),false);
  assert.equal(eligible(new URL('https://api.tmdb.org/x'),snapshot,{}),true);
 });
+
+test('core Agent keeps manual redirects, cookies, gzip, cancellation and failed DNS lookups', () => fixture(async ({endpoint, seen}) => {
+  const { Agent } = require('../app/src/main/assets/nodejs-project/node_modules/undici');
+  const dispatcher = new Agent({connect:{lookup(host, options, callback) {
+    if (host !== 'pinned.invalid') return callback(Object.assign(new Error('lookup denied'), {code:'ENOTFOUND'}));
+    if (options.all) callback(null, [{address:'127.0.0.1',family:4}]);
+    else callback(null, '127.0.0.1', 4);
+  }}});
+  const base = endpoint.replace('127.0.0.1', 'pinned.invalid');
+  try {
+    const redirect = await fetch(base + '/redirect307', {method:'POST', body:'once', dispatcher, redirect:'manual'});
+    assert.equal(redirect.status, 307);
+    assert.equal(redirect.headers.get('location'), 'https://api.tmdb.org/final');
+    await redirect.text();
+    const response = await fetch(new URL(base + '/gzip'), {method:'POST', body:'弹幕', dispatcher});
+    assert.equal(response.headers.getSetCookie().length, 2);
+    assert.equal((await response.json()).body, '弹幕');
+    const controller = new AbortController();
+    const slow = await fetch(base + '/slow', {dispatcher, signal:controller.signal});
+    const reading = slow.text();
+    controller.abort();
+    await assert.rejects(reading, {name:'AbortError'});
+    await assert.rejects(fetch(base.replace('pinned.', 'denied.'), {dispatcher}), error => error.cause?.code === 'ENOTFOUND');
+    assert.deepEqual(seen.map(row => row.body), ['once', '弹幕', '']);
+  } finally {
+    await dispatcher.destroy();
+  }
+}));

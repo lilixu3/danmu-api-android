@@ -12,6 +12,13 @@ const originalRequest = { 'http:':http.request, 'https:':https.request };
 const explicitSource = new AsyncLocalStorage();
 let sourceContext;
 let boundCore;
+let fromCore = require;
+
+// The core's own node_modules can shadow the App's bundled undici.
+function fetchForCoreAgent(dispatcher) {
+  const undici = fromCore('undici');
+  if (typeof undici.Agent === 'function' && dispatcher instanceof undici.Agent) return undici.fetch;
+}
 let proxySettingsReader = () => undefined;
 const forcedRoute = new AsyncLocalStorage();
 function setProxySettingsReader(reader) { proxySettingsReader = reader; }
@@ -70,6 +77,9 @@ function validateProxyConfig(input = {}) {
 async function bindCoreSourceContext(directory) {
   const { pathToFileURL } = require('node:url');
   const path = require('node:path');
+  fromCore = directory
+    ? require('node:module').createRequire(path.resolve(directory, 'utils/http-util.js'))
+    : require;
   sourceContext = undefined;
   boundCore = undefined;
   try { sourceContext = (await import(pathToFileURL(path.join(directory,'utils/http-util.js')).href)).sourceLogContext; } catch {}
@@ -307,4 +317,4 @@ async function proxyFetch(input, init, route, nativeFetch) {
     redirected=true;
   }
 }
-module.exports={coreProxySources,coreProxyConfig,validateProxyConfig,routeFor,sourceFor,withSource,withRoute,setProxySettingsReader,bindCoreSourceContext,resolveCoreTarget,coreProbeTarget,declaredAiyifanTarget,requestThroughProxy,proxyFetch};
+module.exports={fetchForCoreAgent,coreProxySources,coreProxyConfig,validateProxyConfig,routeFor,sourceFor,withSource,withRoute,setProxySettingsReader,bindCoreSourceContext,resolveCoreTarget,coreProbeTarget,declaredAiyifanTarget,requestThroughProxy,proxyFetch};

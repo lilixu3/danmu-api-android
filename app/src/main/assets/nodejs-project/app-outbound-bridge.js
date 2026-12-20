@@ -3,6 +3,7 @@ const http = require('node:http');
 const https = require('node:https');
 const { urlToHttpOptions } = require('node:url');
 const { syncBuiltinESMExports } = require('node:module');
+const { installCoreDnsLookup } = require('./app-outbound-dns.js');
 const SOURCES = new Map([
   ['api.gamer.com.tw', 'bahamut'],
   ['api.tmdb.org', 'tmdb'],
@@ -18,7 +19,7 @@ const SOURCES = new Map([
   ['m.douban.com', 'douban'],
   ['api.douban.com', 'douban'],
 ]);
-const { routeFor, proxyFetch, requestThroughProxy, setProxySettingsReader, coreProxySources } = require('./app-proxy-routing.js');
+const { routeFor, proxyFetch, requestThroughProxy, setProxySettingsReader, coreProxySources, fetchForCoreAgent } = require('./app-proxy-routing.js');
 const PREFIX = 'x-danmu-outbound-';
 // 单次弹幕源请求（巴哈 / TMDB / 弹弹play / Ani）的增强直连预算：
 // 慢源给到 60 秒，超时仍按 TimeoutError 失败。
@@ -134,6 +135,7 @@ function installBridge({ snapshot = {}, env = () => process.env } = {}) {
   let stopped = false;
   const requests = new Set();
   const nativeFetch = globalThis.fetch;
+  const restoreDns = installCoreDnsLookup(() => current.config);
   const originals = { httpRequest: http.request, httpGet: http.get, httpsRequest: https.request, httpsGet: https.get };
 
   async function enhancedFetch(input, init) {
@@ -152,6 +154,13 @@ function installBridge({ snapshot = {}, env = () => process.env } = {}) {
         });
         return decorateResponse(new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}),response.url,response.redirected,response.type);
       }catch(error){requests.delete(controller);throw error;}
+    }
+    // Node 27's built-in fetch uses a different handler API from undici 6.
+    // Pair the core's Agent with its own fetch, retaining the validated DNS
+    // lookup, manual redirects and abort signal. Never replay a failed POST.
+    if (!stopped && init?.dispatcher && (typeof input === 'string' || input instanceof URL)) {
+      const agentFetch = fetchForCoreAgent(init.dispatcher);
+      if (agentFetch) return agentFetch(input, init);
     }
     if (stopped || !eligible(initialURL, current, env(), init || {})) return nativeFetch(input, init);
     ready(current);
@@ -267,6 +276,7 @@ function installBridge({ snapshot = {}, env = () => process.env } = {}) {
     update(next) { current = next || {}; },
     stop() {
       stopped = true;
+      restoreDns();
       for (const request of requests) {
         if (request instanceof AbortController) request.abort(); else request.destroy(new Error('增强直连已停止'));
       }
