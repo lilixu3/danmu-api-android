@@ -17,6 +17,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -37,12 +38,12 @@ object NodeProjectManager {
     const val CORE_RUNTIME_REQUIREMENTS_FILE = ".danmuapiapp-required-dependencies"
     internal const val DAN_ANY = "@dan-uni/dan-any"
     internal const val LEGACY_DAN_ANY = "@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any"
-    private const val DAN_ANY_VERSION = "3.4.2"
+    private const val DAN_ANY_VERSION = "3.6.6"
     internal const val LEGACY_VERSION = "2.3.9"
 
-    // These releases include the same two legacy ESM entry points.
+    // Only releases with verified compatibility exports can satisfy old v2 cores.
     internal fun hasDanAnyBridge(version: String?): Boolean =
-        version == "3.4.1" || version == DAN_ANY_VERSION
+        version in setOf("3.4.1", "3.4.2", "3.5.1", "3.6.5", "3.6.6")
 
     private val runtimeBundledDependencyVersions = linkedMapOf(
         "https-proxy-agent" to "7.0.6",
@@ -54,7 +55,7 @@ object NodeProjectManager {
         "formdata-polyfill" to "4.0.10",
         "node-domexception" to "1.0.0",
         "node-fetch" to "3.3.2",
-        "undici" to "6.29.2",
+        "undici" to "7.30.5",
         "pako" to "2.1.0",
         "brotli" to "1.3.3",
         "base64-js" to "1.5.1",
@@ -610,7 +611,8 @@ object NodeProjectManager {
     // legacy subpaths from a different installation when the bridge is absent.
     private fun availableVersions(modules: File, name: String): List<String> {
         val installed = readInstalledPackageVersion(modules, name) ?: return emptyList()
-        if (name == DAN_ANY && hasDanAnyBridge(installed) &&
+        if (name == DAN_ANY && installed.startsWith("3.") &&
+            (hasDanAnyBridge(installed) || hasLegacyExports(modules)) &&
             legacyBridgeFiles.all { File(modules, it).isFile } &&
             readInstalledPackageVersion(modules, LEGACY_DAN_ANY) == LEGACY_VERSION
         ) return listOf(installed, LEGACY_VERSION)
@@ -630,7 +632,14 @@ object NodeProjectManager {
         }.sorted()
     }
 
-    private fun readInstalledPackageVersion(nodeModulesDir: File, name: String): String? {
+    private fun hasLegacyExports(modules: File): Boolean = runCatching {
+        val pkg = json.parseToJsonElement(File(modules, "$DAN_ANY/package.json").readText()).jsonObject
+        val exports = pkg.getValue("exports").jsonObject
+        exports["./adapters"]?.jsonPrimitive?.content == "./compat/adapters.mjs" &&
+            exports["./core/main/pure"]?.jsonPrimitive?.content == "./compat/pure.mjs"
+    }.getOrDefault(false)
+
+    internal fun readInstalledPackageVersion(nodeModulesDir: File, name: String): String? {
         val pkgFile = File(nodeModulesDir, "$name/package.json")
         if (!pkgFile.isFile) return null
         val installedVersion = runCatching {
@@ -641,8 +650,17 @@ object NodeProjectManager {
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
         }.getOrNull()
-        if (installedVersion == runtimeBundledDependencyVersions[name] || (name == DAN_ANY && hasDanAnyBridge(installedVersion))) {
+        val danAny = name == DAN_ANY || name == "@ani-uni/dan-any"
+        if (installedVersion == null) return null
+        if (installedVersion == runtimeBundledDependencyVersions[name] || (danAny && installedVersion.startsWith("3."))) {
             val packageDir = File(nodeModulesDir, name)
+            if (danAny && NpmVersionRange.isSatisfied(">=3.5.1", installedVersion)) {
+                if (!packageDir.resolve("dist/lite.js").isFile) return null
+                if (name == "@ani-uni/dan-any" && listOf("wasm", "gc.wasm").any {
+                        !packageDir.resolve("moonbit-dist/lite/dan-any-lite.$it").isFile
+                    }
+                ) return null
+            }
             if (runtimeDependencySentinelFiles[name].orEmpty().any { relativePath ->
                     !File(packageDir, relativePath).isFile
                 }
@@ -653,16 +671,22 @@ object NodeProjectManager {
         return installedVersion
     }
 
+    // Validate before using a declaration in a local path, a registry URL or the Root requirements file.
+    private val packageName = Regex("(?:@[A-Za-z0-9-][A-Za-z0-9._-]*/)?[A-Za-z0-9-][A-Za-z0-9._-]*")
+
+    internal fun isValidPackageName(name: String): Boolean =
+        name.length in 1..214 && packageName.matches(name) &&
+            !name.substringAfter('/').equals("node_modules", ignoreCase = true)
+
     fun runtimeDependenciesForCore(coreDir: File): Map<String, String> =
         readCoreDependencies(coreDir).filterKeys { name ->
+            if (!isValidPackageName(name)) throw IOException("核心声明的 npm 包名无效")
             name !in coreDependenciesManagedOutsideBaseRuntime &&
                 name !in androidRuntimeExcludedDependencies
         }
 
     fun runtimeDependencyRequirementForCore(coreDir: File, packageName: String?): String? {
-        val normalized = packageName?.trim()?.takeIf {
-            it.matches(Regex("(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+"))
-        } ?: return null
+        val normalized = packageName?.trim()?.takeIf(::isValidPackageName) ?: return null
         val version = runtimeDependenciesForCore(coreDir)[normalized]
             ?.trim()
             ?.takeIf(String::isNotBlank)
@@ -673,7 +697,6 @@ object NodeProjectManager {
     fun writeRuntimeDependencyRequirements(coreDir: File) {
         if (!coreDir.isDirectory) return
         val requirements = runtimeDependenciesForCore(coreDir).keys
-            .filter { name -> name.matches(Regex("(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+")) }
             .sorted()
             .joinToString(separator = "\n", postfix = "\n")
         val target = File(coreDir, CORE_RUNTIME_REQUIREMENTS_FILE)

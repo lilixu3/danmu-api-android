@@ -19,7 +19,7 @@ const SOURCES = new Map([
   ['m.douban.com', 'douban'],
   ['api.douban.com', 'douban'],
 ]);
-const { routeFor, proxyFetch, requestThroughProxy, setProxySettingsReader, coreProxySources, fetchForCoreAgent } = require('./app-proxy-routing.js');
+const { routeFor, proxyFetch, requestThroughProxy, setProxySettingsReader, coreProxySources, fetchForCoreAgent, coreHandlesFakeIp } = require('./app-proxy-routing.js');
 const PREFIX = 'x-danmu-outbound-';
 // 单次弹幕源请求（巴哈 / TMDB / 弹弹play / Ani）的增强直连预算：
 // 慢源给到 60 秒，超时仍按 TimeoutError 失败。
@@ -135,7 +135,7 @@ function installBridge({ snapshot = {}, env = () => process.env } = {}) {
   let stopped = false;
   const requests = new Set();
   const nativeFetch = globalThis.fetch;
-  const restoreDns = installCoreDnsLookup(() => current.config);
+  const restoreDns = installCoreDnsLookup(() => current.config, { coreHandlesFakeIp });
   const originals = { httpRequest: http.request, httpGet: http.get, httpsRequest: https.request, httpsGet: https.get };
 
   async function enhancedFetch(input, init) {

@@ -8,7 +8,8 @@ const { pathToFileURL } = require('node:url');
 const { Worker, parentPort, workerData } = require('node:worker_threads');
 
 const requestSignals = new AsyncLocalStorage();
-const converterUrls = new Set();
+const exportHooks = new Map();
+const dataHelper = JSON.stringify(pathToFileURL(path.join(__dirname, 'app-export-data.js')).href);
 const slot = new EventTarget();
 let rendering = false;
 
@@ -17,35 +18,55 @@ let rendering = false;
 const legacyAss = "if (format === 'ass') return convertAss(danmuData, envs);";
 const v3Ass = "if (format === 'ass' || format === 'generic.ass') return convertAss(danmuData, envs);";
 
-// Some v3 detectors have no candidate for their own Xigua Protobuf output.
-// Only use the declared adapter when detection failed and the suffix is explicit.
-function supportXiguaImport(source) {
+function adaptImport(source) {
   const marker = 'if (!adapterId) return null;\n\n  await runtime.ensureAdapter(adapterId);';
   if (!source.includes('export async function parseDanAny(') ||
-      !source.includes("'dan_any.adapter.xigua-pb'")) return source;
+      !source.includes('let adapterId = detected.candidates') ||
+      !source.includes('export const danAnyFormatCatalog =') || !source.includes(marker)) return source;
   return source.replace(marker,
-    "if (!adapterId && /(?:^|\\.)xigua\\.pb$/i.test(filename)) adapterId = 'dan_any.adapter.xigua-pb';\n  " + marker);
+    'adapterId = resolveExportAdapter(adapterId, filename, danAnyFormatCatalog);\n  ' + marker) +
+    '\nimport { resolveExportAdapter } from ' + dataHelper + ';\n';
 }
 
-function installAssExport(coreDirectory) {
-  const url = pathToFileURL(path.join(coreDirectory, 'utils', 'dan-any.js')).href;
-  if (converterUrls.has(url) || typeof registerHooks !== 'function') return;
-  converterUrls.add(url);
-  if (converterUrls.size !== 1) return;
+function adaptConverter(source) {
+  const entry = /^[ \t]*export (?:async )?function convertDanAny\(danmuData, format\b[^)\r\n]*\)\s*\{/m;
+  if (entry.test(source)) {
+    source = source.replace(entry, '$&\n  danmuData = prepareExportData(danmuData, format);')
+      .replace('chunk.export(DanuniPbTransformer)', 'chunk.export(legacyDanuniPb(DanuniPbTransformer))') +
+      '\nimport { prepareExportData, legacyDanuniPb } from ' + dataHelper + ';\n';
+  }
+  source = adaptImport(source);
+  const branch = [legacyAss, v3Ass].find(code => source.includes(code));
+  if (!branch) return source;
+  const legacy = branch === legacyAss;
+  const routed = branch.replace('convertAss(danmuData, envs)',
+    'renderAppAss(import.meta.url, danmuData, envs, ' + legacy + ')');
+  return source.replace(branch, routed) +
+    '\nimport { renderAppAss } from ' + JSON.stringify(pathToFileURL(__filename).href) + ';\n';
+}
+
+function adaptXmlResponse(source) {
+  // Legacy fallback and previously cached Lite XML can bypass convertDanAny.
+  const adapted = source.replace(/\breturn xmlResponse\((converted\.data|xmlData)\)/g,
+    'return xmlResponse(cleanXmlText($1))');
+  return adapted === source ? source : adapted + '\nimport { cleanXmlText } from ' + dataHelper + ';\n';
+}
+
+function installExportHooks(coreDirectory) {
+  if (typeof registerHooks !== 'function') return;
+  const first = exportHooks.size === 0;
+  const url = name => pathToFileURL(path.join(coreDirectory, 'utils', name)).href;
+  exportHooks.set(url('dan-any.js'), adaptConverter);
+  exportHooks.set(url('danmu-util.js'), adaptXmlResponse);
+  if (!first) return;
   registerHooks({
     load(url, context, nextLoad) {
       const result = nextLoad(url, context);
-      if (!converterUrls.has(url) || result.format !== 'module') return result;
+      const adapt = exportHooks.get(url);
+      if (!adapt || result.format !== 'module') return result;
       const source = Buffer.from(result.source).toString('utf8');
-      const branch = [legacyAss, v3Ass].find(code => source.includes(code));
-      if (!branch) return result;
-      const helper = JSON.stringify(pathToFileURL(__filename).href);
-      const legacy = branch === legacyAss;
-      const routed = branch.replace('convertAss(danmuData, envs)',
-        `renderAppAss(import.meta.url, danmuData, envs, ${legacy})`);
-      const adapted = legacy ? source : supportXiguaImport(source);
-      return { ...result, source: adapted.replace(branch, routed) +
-        '\nimport { renderAppAss } from ' + helper + ';\n' };
+      const adapted = adapt(source);
+      return adapted === source ? result : { ...result, source: adapted };
     },
   });
 }
@@ -126,4 +147,4 @@ if (require.main === module && parentPort) {
   convertInWorker(workerData).catch(error => { setImmediate(() => { throw error; }); });
 }
 
-module.exports = { installAssExport, renderAppAss, requestSignals };
+module.exports = { installExportHooks, renderAppAss, requestSignals };

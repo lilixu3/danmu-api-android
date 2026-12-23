@@ -6,6 +6,28 @@ import org.junit.Test
 
 class EnvVarConfigLoaderTest {
     @Test
+    fun `仅支持轻量解析的核心显示 lite 默认值并保留后端及所有选项`() {
+        val source = """
+            const envVarConfig = {
+              'DAN_ANY_MODE': { type: 'select', options: ['auto', 'dual', 'lite', 'full'], description: 'auto（默认）' }
+            };
+            this.get('DAN_ANY_MODE', 'auto', 'string');
+            this.get('DAN_ANY_BACKEND', 'auto', 'string');
+        """.trimIndent()
+        val defaults = EnvVarConfigLoader.parseDefaultValues(source)
+        assertEquals("lite", defaults["DAN_ANY_MODE"])
+        assertEquals("auto", defaults["DAN_ANY_BACKEND"])
+        val mode = EnvVarConfigLoader.parseCatalogContent(source).single()
+        assertEquals(listOf("auto", "dual", "lite", "full"), mode.options)
+        assertEquals(true, "默认使用 lite" in mode.description)
+
+        val other = source.replace("'lite', ", "")
+        assertEquals("auto", EnvVarConfigLoader.parseDefaultValues(other)["DAN_ANY_MODE"])
+        assertEquals("auto（默认）", EnvVarConfigLoader.parseCatalogContent(other).single().description)
+        assertEquals(emptyMap<String, String>(), EnvVarConfigLoader.parseDefaultValues("const envVarConfig = {};"))
+    }
+
+    @Test
     fun `弹幕输出格式应展开核心导入的全部格式`() {
         val source = """
             import { danAnyFormats } from '../utils/dan-any.js';

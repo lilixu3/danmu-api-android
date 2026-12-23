@@ -5,7 +5,10 @@ import com.example.danmuapiapp.data.network.newOutboundCall
 import android.content.Context
 import androidx.core.content.edit
 import com.example.danmuapiapp.data.remote.github.GithubRemoteService
+import com.example.danmuapiapp.data.service.AppDiagnosticLogger
+import com.example.danmuapiapp.data.service.DependencyProbeService
 import com.example.danmuapiapp.data.service.GithubProxyService
+import com.example.danmuapiapp.data.service.RuntimePaths
 import com.example.danmuapiapp.data.service.NodeProjectManager
 import com.example.danmuapiapp.data.service.NpmVersionRange
 import com.example.danmuapiapp.domain.model.ApiVariant
@@ -45,6 +48,7 @@ internal data class RuntimePackManifest(
     val artifactUrl: String = "",
     val artifactSha256: String = "",
     val artifactSize: Long = 0L,
+    val danAnyLegacyBridge: Boolean = false,
     val packages: List<RuntimePackPackage> = emptyList()
 )
 
@@ -135,10 +139,12 @@ class RuntimeDependencyPackManager @Inject constructor(
             val topLevelVersions = manifest.packages
                 .filter { item -> item.path == "node_modules/${item.name}" }
                 .associate { item -> item.name to item.version }
+            val danAnyVersion = topLevelVersions[NodeProjectManager.DAN_ANY]
             val bridged = manifest.packages.any {
                 it.path == "node_modules/${NodeProjectManager.LEGACY_DAN_ANY}" &&
                     it.name == NodeProjectManager.DAN_ANY && it.version == NodeProjectManager.LEGACY_VERSION
-            } && NodeProjectManager.hasDanAnyBridge(topLevelVersions[NodeProjectManager.DAN_ANY]) &&
+            } && (NodeProjectManager.hasDanAnyBridge(danAnyVersion) ||
+                (manifest.danAnyLegacyBridge && danAnyVersion?.startsWith("3.") == true)) &&
                 topLevelVersions["@dan-uni/dan-any-ext-ass"] == "2.2.3"
             return requiredDependencies.mapNotNull { (name, range) ->
                 val installed = topLevelVersions[name]
@@ -178,6 +184,13 @@ class RuntimeDependencyPackManager @Inject constructor(
             )
         }
 
+        val project = RuntimePaths.normalProjectDir(context)
+        check(coreDir.canonicalFile.parentFile == project.canonicalFile &&
+            CoreArtifactPolicy.markerFile(coreDir).isFile) { "只能在待验证的核心目录中补齐依赖" }
+        if (!NodeProjectManager.hasProjectEntry(project)) {
+            NodeProjectManager.ensureProjectExtracted(context, project)
+        }
+        val shared = File(project, "node_modules")
         cleanupLegacyArchiveCache()
         discardStaleDownloads()
         onProgress("正在检查签名运行时依赖", null, 0L, -1L)
@@ -185,37 +198,63 @@ class RuntimeDependencyPackManager @Inject constructor(
             fetchSignedManifest()
         } catch (error: PackIntegrityException) {
             throw error
+        } catch (_: IOException) {
+            null
+        }
+        val manifest = signedManifest?.manifest
+        if (manifest != null) validateManifest(manifest)
+        val archive = if (manifest != null && uncoveredDependencies(manifest, requiredDependencies).isEmpty()) {
+            try {
+                downloadArchive(manifest, onProgress)
+            } catch (error: PackIntegrityException) {
+                throw error
+            } catch (_: IOException) {
+                null
+            }
+        } else null
+        try {
+            currentCoroutineContext().ensureActive()
+            installAndProbeDependencies(coreDir, prepare = { overlay ->
+                if (archive != null && signedManifest != null) {
+                    onProgress("正在校验运行时依赖", 1f, archive.length(), archive.length())
+                    RuntimePackArchiveInstaller.verifyAndInstall(
+                        archive, signedManifest.manifest, signedManifest.bytes, overlay
+                    )
+                } else {
+                    val registry = NpmRegistry(File(context.cacheDir, "runtime-npm"), httpClient)
+                    NpmDependencyInstaller(registry).install(overlay, shared, onProgress)
+                }
+            }) {
+                val missing = NodeProjectManager.collectMissingRuntimeDepsForCore(coreDir, shared)
+                if (missing.isNotEmpty()) throw IOException("仍缺少运行时依赖：${missing.joinToString()}")
+                currentCoroutineContext().ensureActive()
+                onProgress("正在独立进程中试载核心依赖", null, 0L, -1L)
+                DependencyProbeService.check(context, coreDir)
+                currentCoroutineContext().ensureActive()
+            }
+            val source = if (archive == null) "npm" else "签名公共依赖包"
+            AppDiagnosticLogger.i(context, "RuntimeDeps", "${variant.label}已从 $source 补齐依赖，试载通过")
+        } finally {
+            archive?.delete()
+        }
+        return RuntimePackInstallResult()
+    }
+
+    /** Keep the existing manual retry and offline import paths when automatic repair fails. */
+    internal suspend fun tryAutomaticRepair(
+        pending: PendingCoreMutation,
+        onProgress: DependencyProgress
+    ): Boolean {
+        if (!pending.repair.onlineRepairSupported) return false
+        return try {
+            installIfAvailable(pending.stagingDir, pending.repair.variant, onProgress).unavailableReason == null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            return RuntimePackInstallResult(
-                unavailableReason = error.message ?: "签名运行时依赖清单暂时不可用"
+            AppDiagnosticLogger.w(
+                context, "RuntimeDeps", "自动补齐依赖失败：${error.message}", error
             )
-        } ?: return RuntimePackInstallResult(
-            unavailableReason = "签名运行时依赖清单暂时不可用"
-        )
-
-        val manifest = signedManifest.manifest
-        validateManifest(manifest)
-        val uncovered = uncoveredDependencies(manifest, requiredDependencies)
-        if (uncovered.isNotEmpty()) {
-            return RuntimePackInstallResult(
-                unavailableReason = "公共依赖包未覆盖：${uncovered.joinToString(", ")}"
-            )
-        }
-
-        val archive = downloadArchive(manifest, onProgress)
-        return try {
-            onProgress("正在校验运行时依赖", 1f, archive.length(), archive.length())
-            RuntimePackArchiveInstaller.verifyAndInstall(
-                archive = archive,
-                manifest = manifest,
-                manifestBytes = signedManifest.bytes,
-                coreDir = coreDir
-            )
-            RuntimePackInstallResult()
-        } finally {
-            runCatching { archive.delete() }
+            false
         }
     }
 
@@ -397,6 +436,8 @@ class RuntimeDependencyPackManager @Inject constructor(
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (error: PackIntegrityException) {
+                    throw error
                 } catch (error: Exception) {
                     lastFailure = error.message ?: error::class.java.simpleName
                 }

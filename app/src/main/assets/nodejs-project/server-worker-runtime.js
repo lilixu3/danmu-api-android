@@ -133,7 +133,8 @@ function createServerWorkerRuntime(options) {
       workerData: {
         variantDir: info.dir,
         projectDir,
-        env: getEnvSnapshot(),
+        // The active core can still be the previous variant while this worker boots.
+        env: getEnvSnapshot(info),
         outbound: getOutboundSnapshot(),
       },
     });

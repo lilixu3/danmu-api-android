@@ -38,6 +38,7 @@ internal class CoreInstallPipelineController(
     private val githubProxyService: GithubProxyService,
     private val pullRequestMergeService: PullRequestMergeService,
     private val installController: CoreInstallController,
+    private val runtimeDependencyPackManager: RuntimeDependencyPackManager,
     private val installedStateController: CoreInstalledStateController,
     private val mutationMutex: Mutex,
     private val userAgent: String,
@@ -99,7 +100,9 @@ internal class CoreInstallPipelineController(
                 }
                 val location = locationOf(variant, mode)
                 val staging = createStagingDir(location.normalDir, "staging")
-                try {
+                CoreStagingPolicy.withPullRequestUpdate(
+                    staging, operationId, readPendingMutationOperationId, clearProgress
+                ) {
                     writeOperationMarker(staging, operationId)
                     val merged = pullRequestMergeService.buildInto(
                         repository = metadata.repo,
@@ -131,9 +134,6 @@ internal class CoreInstallPipelineController(
                         mode, location.rootDirPath, merged.version, mergedMetadata)
                     installedStateController.persistResolvedSourceIfNeeded(variant, mergedMetadata)
                     installedStateController.refreshInstalledState(variant)
-                } finally {
-                    // 缺依赖时保留候选目录，让现有修复流程继续；合并失败不触碰已安装核心。
-                    if (readPendingMutationOperationId() != operationId) staging.deleteRecursively()
                 }
                 return@runOwnedOperation
             }
@@ -339,8 +339,15 @@ internal class CoreInstallPipelineController(
             collectMissingDependencies = collectMissingCoreDependencies
         )
         if (pending.repair.missingDependencies.isNotEmpty()) {
-            setPendingMutation(pending)
-            throw CoreDependencyRepairRequiredException(pending.repair)
+            val repaired = runtimeDependencyPackManager.tryAutomaticRepair(pending) { stage, progress, bytes, total ->
+                reportProgress(variant, actionLabel, stage, progress, bytes, total)
+            }
+            currentCoroutineContext().ensureActive()
+            if (!repaired) {
+                setPendingMutation(pending)
+                throw CoreDependencyRepairRequiredException(pending.repair)
+            }
+            reportProgress(variant, actionLabel, "依赖校验通过，正在应用核心", null, 0L, -1L)
         }
         mutationMutex.withLock {
             installController.applyStagedCore(pending)

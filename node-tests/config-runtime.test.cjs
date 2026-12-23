@@ -62,6 +62,26 @@ async function runLatestTimer(timers) {
   await timer.callback();
 }
 
+test('Lite requires an explicit option in the loaded core, independent of other settings', t => {
+  const core = fs.mkdtempSync(path.join(os.tmpdir(), 'danmu-core-defaults-'));
+  t.after(() => fs.rmSync(core, { recursive: true, force: true }));
+  const file = path.join(core, 'configs', 'envs.js');
+  fs.mkdirSync(path.dirname(file));
+  const defaults = () => configModule.readCoreEnvDefaults(core);
+  assert.deepEqual(defaults(), {});
+  fs.writeFileSync(file, `const envVarConfig = {
+    DAN_ANY_MODE: { type: 'select', options: ['auto', 'full'] },
+    OTHER: { options: ['lite'] }
+  };`);
+  assert.deepEqual(defaults(), {});
+  fs.writeFileSync(file, `const envVarConfig = { "DAN_ANY_MODE": {
+    options: [ "auto",
+       "lite", "full" ] } };`);
+  assert.deepEqual(defaults(), { DAN_ANY_MODE: 'lite' });
+  fs.writeFileSync(file, 'const envVarConfig = {};');
+  assert.deepEqual(defaults(), {});
+});
+
 test('loadConfigOnce applies values, restores removed keys and protects app paths', () => {
   const { configDir, env, events, runtime } = fixture({
     env: { TOKEN: 'system', KEEP: 'system-keep', DANMUAPI_LIBDIR: '/protected' },

@@ -237,6 +237,7 @@ class CoreRepositoryImpl @Inject constructor(
         logWarning = ::logRecoverableWarning
     )
     private val installPipelineController = CoreInstallPipelineController(
+        runtimeDependencyPackManager = runtimeDependencyPackManager,
         httpClient = httpClient,
         githubProxyService = githubProxyService,
         pullRequestMergeService = pullRequestMergeService,
@@ -772,6 +773,9 @@ class CoreRepositoryImpl @Inject constructor(
 
     private fun collectMissingCoreRuntimeDependencies(coreDir: File): List<String> {
         val normalProjectDir = RuntimePaths.normalProjectDir(context)
+        if (!NodeProjectManager.hasProjectEntry(normalProjectDir)) {
+            return NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(coreDir)
+        }
         return NodeProjectManager.collectMissingRuntimeDepsForCore(
             coreDir = coreDir,
             runtimeNodeModulesDir = File(normalProjectDir, "node_modules")

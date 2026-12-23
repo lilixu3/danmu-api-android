@@ -15,6 +15,8 @@ import com.example.danmuapiapp.domain.model.RunMode
 import com.example.danmuapiapp.domain.model.RuntimeDependencyResumeAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -361,18 +363,40 @@ internal class CorePendingMutationController(
                 origin = origin,
                 resumeAction = effectiveResumeAction
             )
-            setPendingMutation(
-                PendingCoreMutation(
-                    operationId = operationId,
-                    repair = request,
-                    stagingDir = stagingDir,
-                    targetDir = coreDir,
-                    mode = mode,
-                    rootDirPath = location.rootDirPath,
-                    sourceMetadata = null,
-                    type = PendingCoreMutationType.RepairInstalledDependencies
-                )
+            val pending = PendingCoreMutation(
+                operationId = operationId,
+                repair = request,
+                stagingDir = stagingDir,
+                targetDir = coreDir,
+                mode = mode,
+                rootDirPath = location.rootDirPath,
+                sourceMetadata = null,
+                type = PendingCoreMutationType.RepairInstalledDependencies
             )
+            // Never mutate an active service's dependencies during restart or replay a stale issue.
+            if (detectedMissing.isNotEmpty() && suspectedMissingPackage == null &&
+                (origin == CoreDependencyRepairOrigin.WorkDirectory ||
+                    resumeAction == RuntimeDependencyResumeAction.Start)
+            ) {
+                val repaired = try {
+                    runtimeDependencyPackManager.tryAutomaticRepair(pending) { stage, progress, bytes, total ->
+                        reportProgress(variant, request.actionLabel, stage, progress, bytes, total)
+                    }
+                } finally {
+                    clearProgress()
+                }
+                currentCoroutineContext().ensureActive()
+                if (repaired) {
+                    mutationMutex.withLock {
+                        installController.applyStagedDependencies(pending)
+                    }
+                    RuntimeDependencyHealthChecker.clearPendingIssue(context, variant)
+                    runCatching { stagingDir.deleteRecursively() }
+                    finishOperation(operationId)
+                    return@withContext null
+                }
+            }
+            setPendingMutation(pending)
             markOperationAwaitingRepair(operationId)
             request
         } catch (cancelled: CancellationException) {

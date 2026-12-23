@@ -16,6 +16,7 @@ const {
   createConfigRuntime,
   listenOptions,
   listenUrl,
+  readCoreEnvDefaults,
   readListenConfig,
 } = require('./app-config-runtime.js');
 const appManagement = require('./app-management.js');
@@ -34,7 +35,7 @@ const _appOutboundPaths = {configPath:process.env.DANMU_APP_OUTBOUND_CONFIG};
 //    - custom => ./danmu_api_custom
 let handleRequest = null;
 let _directCoreGlobals = null;
-let _loadedCoreDirectory = '';
+let _loadedCoreInfo = null;
 let _workerEnabled = true;
 let _hotReloadEnabled = true;
 let _mainServer = null;
@@ -74,8 +75,8 @@ function _getVariant() {
 }
 
 let _appOutbound = null;
-function _getEnvSnapshot() {
-  const out = {};
+function _getEnvSnapshot(info = _loadedCoreInfo) {
+  const out = { ...info?.envDefaults };
   for (const [k, v] of Object.entries(process.env)) {
     out[k] = String(v);
   }
@@ -201,7 +202,7 @@ async function _scheduleDirectFavoriteScheduler(variantKey, info) {
     const result = await startFavoriteSchedulerHost({
       projectDir: __dirname,
       variantDir: info.dir,
-      env: _getEnvSnapshot(),
+      env: _getEnvSnapshot(info),
       port: PORT,
       log,
     });
@@ -238,13 +239,13 @@ async function _loadHandleRequestForVariant(options = {}) {
   const forceReload = !!options.forceReload;
   const reloadTag = forceReload ? (_coreReloadSeq++) : 0;
   const v = _getVariant();
-  // 确保 info 存在，如果不存在 fallback 到 stable
-  const info = _VARIANT_MAP[v] || _VARIANT_MAP.stable;
 
   // Don't nuke the previous handler unless we have a new one successfully loaded.
   // This avoids breaking existing requests if reload fails.
   const tryLoad = async (variantKey) => {
-    const i = _VARIANT_MAP[variantKey] || _VARIANT_MAP.stable;
+    const variant = _VARIANT_MAP[variantKey] || _VARIANT_MAP.stable;
+    const coreDir = path.join(__dirname, variant.dir);
+    const i = { ...variant, envDefaults: readCoreEnvDefaults(coreDir) };
     const workerLoaded = await workerRuntime.tryLoadViaWorker(variantKey, i, forceReload);
     if (workerLoaded) return workerLoaded;
     // 动态 import worker.js
@@ -252,13 +253,12 @@ async function _loadHandleRequestForVariant(options = {}) {
     if (forceReload) {
       workerUrl.searchParams.set('v', String(reloadTag));
     }
-    require('./app-ass-export.js').installAssExport(path.join(__dirname, i.dir));
+    require('./app-ass-export.js').installExportHooks(path.join(__dirname, i.dir));
     const mod = await import(workerUrl.href);
     const coreHandler = typeof mod.handleRequestWithTrace === 'function' ? mod.handleRequestWithTrace : mod.handleRequest;
     if (typeof coreHandler !== 'function') {
       throw new Error(`worker.js missing request handler (variant=${variantKey})`);
     }
-    const coreDir = path.join(__dirname, i.dir);
     await require('./app-proxy-routing.js').bindCoreSourceContext(coreDir);
     const recordsHandler = require('./app-request-records.js').wrapRequestRecordDurations(coreHandler, coreDir);
     let coreGlobals = null;
@@ -294,7 +294,7 @@ async function _loadHandleRequestForVariant(options = {}) {
     }
     handleRequest = loaded.handler;
     _directCoreGlobals = loaded.coreGlobals || null;
-    _loadedCoreDirectory=path.join(__dirname,loaded.info.dir);
+    _loadedCoreInfo = loaded.info;
     _loadedRuntimeVariant = loaded.variantKey;
     runtimeDataContext.markLoaded();
     console.log('[danmu_api]', `Using variant: ${loaded.variantKey} => ${loaded.info.label}`);
@@ -315,7 +315,7 @@ async function _loadHandleRequestForVariant(options = {}) {
         }
         handleRequest = loaded.handler;
         _directCoreGlobals = loaded.coreGlobals || null;
-        _loadedCoreDirectory=path.join(__dirname,loaded.info.dir);
+        _loadedCoreInfo = loaded.info;
         _loadedRuntimeVariant = loaded.variantKey;
         runtimeDataContext.markLoaded();
         console.log('[danmu_api]', `Fallback to stable => ${loaded.info.label}`);
@@ -867,7 +867,7 @@ const httpRoutes = createHttpRoutes({
   getRequestHandler: () => handleRequest,
   getVariant: _getVariant,
   getVariantInfo: variantKey => _VARIANT_MAP[variantKey] || _VARIANT_MAP.stable,
-  getLoadedCoreDirectory: () => _loadedCoreDirectory,
+  getLoadedCoreDirectory: () => _loadedCoreInfo ? path.join(__dirname, _loadedCoreInfo.dir) : '',
   getLoadedRuntimeVariant: () => _loadedRuntimeVariant,
   getRuntimeIdentity: _getRuntimeIdentity,
   getHost: () => HOST,

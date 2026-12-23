@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -9,6 +10,19 @@ const DEFAULT_PORT = 9321;
 const DEFAULT_PROXY_PORT = 5321;
 const CONFIG_RELOAD_DELAY_MS = 500;
 const CONFIG_STAT_THROTTLE_MS = 2000;
+
+// Read the selected core's declared options once per load. Keep these defaults
+// out of process.env and .env so switching cores or removing a setting is safe.
+function readCoreEnvDefaults(coreDir) {
+  try {
+    const source = fs.readFileSync(path.join(coreDir, 'configs', 'envs.js'), 'utf8');
+    const options = source.match(/(?:^|[,{])\s*['"]?DAN_ANY_MODE['"]?\s*:\s*\{[^{}]*?\boptions\s*:\s*\[([^\]]*)\]/m)?.[1];
+    if (options && /['"]lite['"]/.test(options)) return { DAN_ANY_MODE: 'lite' };
+  } catch {
+    // Legacy cores may have no configuration catalog.
+  }
+  return {};
+}
 
 function parseDotEnv(envText) {
   const out = {};
@@ -245,6 +259,7 @@ module.exports = {
   listenOptions,
   listenUrl,
   parseDotEnv,
+  readCoreEnvDefaults,
   readListenConfig,
   safePort,
   unescapeDoubleQuotedEnvValue,

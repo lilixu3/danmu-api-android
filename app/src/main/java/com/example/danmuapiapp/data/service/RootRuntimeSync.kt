@@ -483,6 +483,7 @@ internal object RootRuntimeSync {
             identityFiles = listOf(
                 File(normalCoreDir, "package.json"),
                 File(normalCoreDir, ".danmuapiapp-runtime-pack.json"),
+                File(normalCoreDir, ".danmuapiapp-runtime-npm.json"),
                 File(normalCoreDir, ".danmuapiapp-runtime-import.json")
             ),
             failureMessage = "同步 Root 核心依赖失败"

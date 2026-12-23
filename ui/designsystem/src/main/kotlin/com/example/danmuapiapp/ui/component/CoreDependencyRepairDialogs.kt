@@ -165,7 +165,13 @@ fun CoreDependencyRepairDialog(
                     Spacer(Modifier.width(6.dp))
                     Text("在线修复")
                 }
-                if (!request.onlineRepairSupported) {
+                if (request.onlineRepairSupported) {
+                    Text(
+                        "优先使用签名公共包，未覆盖时从 npm 官方源补齐核心新增或缺失的依赖。校验和试载通过后生效。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
                     Text(
                         "自定义核心没有固定签名依赖通道，请导入本地依赖包。",
                         style = MaterialTheme.typography.bodySmall,

@@ -63,14 +63,14 @@ class NodeProjectManagerRuntimeDependencyTest {
             core.resolve("package.json").writeText("""{"dependencies":{"undici":"^6.29.2"}}""")
             val missing = listOf("undici@^6.29.2")
             assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCore(core, core.resolve("empty")))
-            assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(core).isEmpty())
-            assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCore(core, modules).isEmpty())
+            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(core))
+            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCore(core, modules))
 
             val local = core.resolve("node_modules/undici").apply { mkdirs() }
             local.resolve("package.json").writeText("""{"version":"6.29.2"}""")
             local.resolve("index.js").writeText("module.exports = {}")
-            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCore(core, modules))
-            assertEquals(missing, NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(core))
+            assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCore(core, modules).isEmpty())
+            assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCoreAgainstBundledRuntime(core).isEmpty())
         } finally {
             core.deleteRecursively()
         }
@@ -252,7 +252,8 @@ class NodeProjectManagerRuntimeDependencyTest {
                 """{"@dan-uni/dan-any":"^2.3.9"}""",
                 """{"@dan-uni/dan-any":"^2.3.9","@dan-uni/dan-any-ext-ass":"2.2.3"}""",
                 """{"@dan-uni/dan-any":"^3.4.1","@ani-uni/dan-any":"^3.4.1"}""",
-                """{"@dan-uni/dan-any":"^3.4.2","@ani-uni/dan-any":"^3.4.2"}"""
+                """{"@dan-uni/dan-any":"^3.4.2","@ani-uni/dan-any":"^3.4.2"}""",
+                """{"@dan-uni/dan-any":"^3.6.6","@ani-uni/dan-any":"^3.6.6"}"""
             )) {
                 pkg.writeText("""{"dependencies":$spec}""")
                 assertTrue(NodeProjectManager.collectMissingRuntimeDepsForCore(dir, modules).isEmpty())
@@ -262,7 +263,7 @@ class NodeProjectManagerRuntimeDependencyTest {
                 mkdirs()
                 resolve("package.json").writeText("""{"version":"2.3.9"}""")
             }
-            assertEquals(listOf("@dan-uni/dan-any@^3.4.2"),
+            assertEquals(listOf("@dan-uni/dan-any@^3.6.6"),
                 NodeProjectManager.collectMissingRuntimeDepsForCore(dir, modules))
             pkg.writeText("""{"dependencies":{"@dan-uni/dan-any":"^2.3.9"}}""")
             dir.resolve("node_modules/@dan-uni/dan-any").apply {

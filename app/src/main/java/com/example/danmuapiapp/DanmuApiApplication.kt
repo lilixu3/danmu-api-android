@@ -28,6 +28,7 @@ class DanmuApiApplication : Application() {
         val currentProcess = if (Build.VERSION.SDK_INT >= 28) getProcessName() else runCatching {
             java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000')
         }.getOrDefault("")
+        if (currentProcess == "$packageName:dependency_probe") return
         if (currentProcess == packageName) com.example.danmuapiapp.data.service.RootAutoStartModule.scheduleInstalledScriptMigration(this)
 
         // The injected process cannot read this app's runtime preferences directly.

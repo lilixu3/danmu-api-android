@@ -303,13 +303,25 @@ object DanmuFilePreviewParser {
     private fun streamPlatformRows(reader: JsonReader, schema: DanAnyJson, limit: Int): StreamedJsonItems {
         val items = mutableListOf<DanmuPreviewItem>()
         var count = 0
-        fun readFields(row: JSONObject, nested: Boolean = false) {
+        val hongguo = schema == DanAnyJson[DanmuDownloadFormat.HongguoJson]
+        fun readFields(row: JSONObject, parent: String = "") {
             reader.beginObject()
             while (reader.hasNext()) {
                 val key = reader.nextName()
-                if (key == "danmakuInfo" && !nested && reader.peek() == android.util.JsonToken.BEGIN_OBJECT) {
-                    readFields(row, true)
-                } else if (key == schema.text || key == schema.time || key == "color" || key == "position") {
+                val child = hongguo && when (parent) {
+                    "" -> key == "comment"
+                    "comment" -> key == "common" || key == "expand"
+                    "common" -> key == "content"
+                    else -> false
+                }
+                if (child && reader.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                    val nested = JSONObject()
+                    readFields(nested, key)
+                    row.put(key, nested)
+                } else if (key == "danmakuInfo" && parent.isEmpty() && reader.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                    readFields(row, key)
+                } else if (key == schema.text || key == schema.time || key == "color" || key == "position" ||
+                    (hongguo && (key == "text" || key == "offset_time" || key == "danmaku_position_type"))) {
                     row.put(key, reader.nextStringOrSkip())
                 } else reader.skipValue()
             }
@@ -336,7 +348,7 @@ object DanmuFilePreviewParser {
                 depth < schema.keys.size && reader.peek() == android.util.JsonToken.BEGIN_OBJECT -> {
                     reader.beginObject()
                     while (reader.hasNext()) {
-                        if (reader.nextName() == schema.keys[depth]) visit(depth + 1) else reader.skipValue()
+                        if (schema.matchesKey(depth, reader.nextName())) visit(depth + 1) else reader.skipValue()
                     }
                     reader.endObject()
                 }

@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.screen.core
 
+import com.example.danmuapiapp.ui.common.prepareVariantSwitch
 import com.example.danmuapiapp.ui.common.CoreUpdateChoiceController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -376,6 +377,7 @@ class CoreViewModel @Inject constructor(
 
                 val previous = runtimeState.value
                 if (previous.variant == variant) return@launch
+                if (!coreRepo.prepareVariantSwitch(variant) { operationMessage = it }) return@launch
                 val expectsSameVariantRecovery = coreRepo.candidateState.value?.let { candidate ->
                     candidate.variant == variant && candidate.hasRecoveryPoint
                 } == true

@@ -141,6 +141,11 @@
             android:exported="false" />
 
         <service
+            android:name="com.example.danmuapiapp.data.service.DependencyProbeService"
+            android:exported="false"
+            android:process=":dependency_probe" />
+
+        <service
             android:name="com.example.danmuapiapp.data.service.NodeService"
             android:exported="false"
             android:foregroundServiceType="specialUse"

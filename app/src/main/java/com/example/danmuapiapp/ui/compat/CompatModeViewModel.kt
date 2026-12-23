@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.compat
 
+import com.example.danmuapiapp.ui.common.prepareVariantSwitch
 import com.example.danmuapiapp.ui.common.CoreUpdateChoiceController
 import android.app.Activity
 import android.content.Context
@@ -422,15 +423,19 @@ class CompatModeViewModel(
             emitEvent("${resolveVariantLabel(variant)} 来源与设置不一致，请先重新下载核心")
             return
         }
-        val wasRunning = _uiState.value.runtimeState.status == ServiceStatus.Running
-        graph.runtimeRepository.updateVariant(variant)
-        if (wasRunning) {
-            graph.runtimeRepository.restartService()
-            emitEvent("已切换到 ${resolveVariantLabel(variant)}，正在重启服务")
-        } else {
-            emitEvent("已切换到 ${resolveVariantLabel(variant)}")
+        if (_uiState.value.runtimeState.variant == variant) return
+        performCoreOperation("正在检查核心依赖") {
+            if (!graph.coreRepository.prepareVariantSwitch(variant) { emitEvent(it) }) return@performCoreOperation
+            val wasRunning = _uiState.value.runtimeState.status == ServiceStatus.Running
+            graph.runtimeRepository.updateVariant(variant)
+            if (wasRunning) {
+                graph.runtimeRepository.restartService()
+                emitEvent("已切换到 ${resolveVariantLabel(variant)}，正在重启服务")
+            } else {
+                emitEvent("已切换到 ${resolveVariantLabel(variant)}")
+            }
+            graph.coreRepository.refreshCoreInfo()
         }
-        graph.coreRepository.refreshCoreInfo()
     }
 
     fun openBranchDialog(variant: ApiVariant) {

@@ -27,9 +27,14 @@ for (const [worker, adminToken] of [
     const envFile = path.join(directory, 'config', '.env');
     fs.writeFileSync(envFile, `TOKEN=user\nADMIN_TOKEN=${adminToken}\nDANMU_API_WORKER=${worker}\nDANMU_API_HOT_RELOAD=false\nSOURCE_ORDER=old\n`);
     const core = path.join(directory, 'danmu_api_stable'); fs.mkdirSync(core);
+    fs.mkdirSync(path.join(core, 'configs'));
+    fs.writeFileSync(path.join(core, 'configs', 'envs.js'), `const envVarConfig = {
+      'DAN_ANY_MODE': { type: 'select', options: ['auto', 'dual', 'lite', 'full'] },
+    };`);
     fs.writeFileSync(path.join(core, 'package.json'), '{"type":"module"}');
     fs.writeFileSync(path.join(core, 'worker.js'), `export function handleRequest(req, env) {
       const url = new URL(req.url);
+      if (url.pathname.endsWith('/mode')) return Response.json({mode:env.DAN_ANY_MODE, backend:env.DAN_ANY_BACKEND});
       if (url.pathname.endsWith('/api/config')) return Response.json({originalEnvVars: {SOURCE_ORDER:env.SOURCE_ORDER, ADMIN_TOKEN:env.ADMIN_TOKEN}});
       return new Response('<html><body>core settings</body></html>', {headers:{'content-type':'text/html'}});
     }`);
@@ -73,6 +78,21 @@ for (const [worker, adminToken] of [
     const removed = await fetch(base + '/' + encodeURIComponent(adminToken) + '/api/env/del', {method:'POST', headers:{'content-type':'application/json', origin:base}, body: JSON.stringify({key:'SOURCE_ORDER'})});
     assert.equal((await removed.json()).success, true);
     assert.doesNotMatch(fs.readFileSync(envFile, 'utf8'), /SOURCE_ORDER/);
+    const readMode = async () => (await fetch(base + '/user/mode')).json();
+    assert.deepEqual(await readMode(), { mode: 'lite' });
+    assert.doesNotMatch(fs.readFileSync(envFile, 'utf8'), /DAN_ANY_MODE/);
+    assert.equal((await set(adminToken, 'DAN_ANY_BACKEND', 'js', base)).status, 200);
+    for (const mode of ['auto', 'dual', 'full']) {
+      assert.equal((await set(adminToken, 'DAN_ANY_MODE', mode, base)).status, 200);
+      assert.deepEqual(await readMode(), { mode, backend: 'js' });
+    }
+    const reset = await fetch(base + '/' + encodeURIComponent(adminToken) + '/api/env/del', {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ key: 'DAN_ANY_MODE' }),
+    });
+    assert.equal(reset.status, 200);
+    assert.deepEqual(await readMode(), { mode: 'lite', backend: 'js' });
+    assert.doesNotMatch(fs.readFileSync(envFile, 'utf8'), /DAN_ANY_MODE/);
   } finally {
     if (child && child.exitCode === null) { child.kill('SIGTERM'); await Promise.race([once(child, 'exit'), pause(2000)]); if (child.exitCode === null) { child.kill('SIGKILL'); await once(child, 'exit'); } }
     fs.rmSync(directory, { recursive: true, force: true });

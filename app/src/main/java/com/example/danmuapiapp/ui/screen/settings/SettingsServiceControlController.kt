@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.screen.settings
 
+import com.example.danmuapiapp.ui.common.prepareVariantSwitch
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,9 +104,13 @@ internal class SettingsServiceControlController(
             postMessage("${variant.label}尚未安装，请先到核心页安装或配置仓库")
             return
         }
-        runtimeRepo.updateVariant(variant)
-        if (runtimeRepo.runtimeState.value.status == ServiceStatus.Running) {
-            runtimeRepo.restartService()
+        if (runtimeRepo.runtimeState.value.variant == variant) return
+        scope.launch {
+            if (!coreRepo.prepareVariantSwitch(variant) { postMessage(it) }) return@launch
+            runtimeRepo.updateVariant(variant)
+            if (runtimeRepo.runtimeState.value.status == ServiceStatus.Running) {
+                runtimeRepo.restartService()
+            }
         }
     }
 

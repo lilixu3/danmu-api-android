@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.screen.home
 
+import com.example.danmuapiapp.ui.common.prepareVariantSwitch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -377,6 +378,7 @@ internal class HomeCoreInstallController(
                     return@launch
                 }
 
+                if (!coreRepo.prepareVariantSwitch(variant) { postMessage(it) }) return@launch
                 runtimeRepo.addLog(LogLevel.Info, "切换核心到 ${variantLabel(variant)}")
                 val expectsSameVariantRecovery = coreRepo.candidateState.value?.let { candidate ->
                     candidate.variant == variant && candidate.hasRecoveryPoint

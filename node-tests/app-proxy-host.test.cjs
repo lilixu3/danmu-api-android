@@ -6,7 +6,7 @@ const {spawn}=require('node:child_process');const {once}=require('node:events');
 const {copyRuntimeAssets}=require('./runtime-fixture.cjs');
 const runtimeRoot=path.resolve('app/src/main/assets/nodejs-project');
 async function listen(server){server.listen(0,'127.0.0.1');await once(server,'listening');return server.address().port;}
-async function until(fn){const end=Date.now()+12000;let error;while(Date.now()<end){try{const result=await fn();if(result)return result;}catch(e){error=e;}await new Promise(r=>setTimeout(r,70));}throw error || new Error('timeout');}
+async function until(fn){const end=performance.now()+12000;let error;while(performance.now()<end){try{const result=await fn();if(result)return result;}catch(e){error=e;}await new Promise(r=>setTimeout(r,70));}throw error || new Error('timeout');}
 for(const worker of [false,true])test(`proxy routing, core context, live config and source probe (${worker?'Worker':'direct'})`,{timeout:40000},async()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'proxy-host-'));let child,logs='';const sockets=new Set(),proxyAuths=[];let count=0;
  const upstream=http.createServer((req,res)=>{let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{count++;res.end(JSON.stringify({ok:true,path:req.url,method:req.method,body}));});});
@@ -128,6 +128,6 @@ for(const worker of [false,true])test(`proxy routing, core context, live config 
   await until(async()=>{try{await fetch(helperBase+'/proxy?url=http://source.invalid/post');return false;}catch{return true;}});
   assert.equal((await fetch(base+'/__health')).ok,true);
   await fetch(base+'/__shutdown');await until(()=>child.exitCode!==null);assert.equal(child.exitCode,0);
- }catch(error){error.message+='\n'+logs.slice(-3500);throw error;}
+ }catch(error){throw new Error(String(error)+'\n'+logs.slice(-3500),{cause:error});}
  finally{if(child?.exitCode===null)child.kill('SIGKILL');for(const socket of sockets)socket.destroy();upstream.closeAllConnections();await Promise.all([new Promise(r=>proxy.close(r)),new Promise(r=>upstream.close(r))]);fs.rmSync(directory,{recursive:true,force:true});}
 });

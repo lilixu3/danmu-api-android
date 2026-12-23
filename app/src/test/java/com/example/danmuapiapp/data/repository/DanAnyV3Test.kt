@@ -6,6 +6,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DanAnyV3Test {
+    @Test fun liteAndFullDownloadScanningAndPreviewAcceptBothEnvelopes() {
+        val cases = listOf(
+            DanmuDownloadFormat.HongguoJson to
+                """{"data":{"data_list":[{"comment":{"common":{"content":{"text":"甲\b🙂"}},"expand":{"offset_time":1250}}}]}}""",
+            DanmuDownloadFormat.HongguoJson to
+                """{"data":{"items":[{"content":"甲\b🙂","offset_time_ms":"1250"}]}}""",
+            DanmuDownloadFormat.LanercJson to
+                """{"old_barrages":[{"second":1.25,"content":"甲\b🙂"}],"new_barrages":[]}""",
+            DanmuDownloadFormat.LanercJson to
+                """{"new_barrages":[{"second":1.25,"content":"甲\b🙂"}]}"""
+        )
+        for ((format, json) in cases) {
+            val bytes = json.toByteArray()
+            val result = DanmuPayloadInspector.inspect(bytes, format)
+            assertTrue(result.error, result.valid)
+            assertEquals(1, result.count)
+            assertTrue(DownloadDirectoryScanner.isPlausiblePrefix(bytes, format))
+            val preview = DanmuFilePreviewParser.parse(bytes.inputStream(), format, "test", "", bytes.size.toLong(), 1)
+            assertEquals(1, preview.count)
+            assertEquals("甲\b🙂", preview.items.single().text)
+            assertEquals(1.25, preview.items.single().timeSeconds)
+        }
+    }
+
+    @Test fun lanercCountsBothArraysEvenWhenThePreviewIsLimited() {
+        val bytes = """{"old_barrages":[{"content":"old"}],"new_barrages":[{"content":"new"}]}""".toByteArray()
+        val format = DanmuDownloadFormat.LanercJson
+        val preview = DanmuFilePreviewParser.parse(bytes.inputStream(), format, "test", "", bytes.size.toLong(), 1)
+        assertEquals(2, DanmuPayloadInspector.inspect(bytes, format).count)
+        assertEquals(2, preview.count)
+        assertEquals("old", preview.items.single().text)
+        assertTrue(preview.truncated)
+    }
+
     @Test fun v3RejectsFallbackJsonAndAcceptsPlatformPayloads() {
         val fallback = """{"comments":[{"p":"1,1,1","m":"x"}]}""".toByteArray()
         DanmuDownloadFormat.entries.filter { it.requiresV3 }.forEach { format ->
@@ -52,6 +86,8 @@ class DanAnyV3Test {
         }
         assertEquals(listOf("$root@^2.3.9"),
             RuntimeDependencyPackManager.uncoveredDependencies(withVersion("3.5.0"), preAss))
+        assertTrue(RuntimeDependencyPackManager.uncoveredDependencies(
+            withVersion("3.5.1").copy(danAnyLegacyBridge = true), preAss).isEmpty())
         assertEquals(listOf("$root@^2.3.9"), RuntimeDependencyPackManager.uncoveredDependencies(
             manifest.copy(packages = manifest.packages.take(2)), legacy))
     }
@@ -62,9 +98,11 @@ class DanAnyV3Test {
             val bytes = File(folder, format.canonicalValue).readBytes()
             val result = DanmuPayloadInspector.inspect(bytes, format, format.mimeType)
             assertTrue("${format.value} ${result.error}", result.valid)
+            assertNull(format.value, result.warning)
             assertTrue(format.value, DownloadDirectoryScanner.isPlausiblePrefix(bytes, format))
             if (format.supportsPreview) {
                 val preview = DanmuFilePreviewParser.parse(bytes.inputStream(), format, "test", "", bytes.size.toLong(), 1)
+                assertNull(format.value, preview.parseError)
                 assertEquals(format.value, 1, preview.count)
                 assertTrue(format.value, preview.items.single().text.contains("测试示例"))
             }

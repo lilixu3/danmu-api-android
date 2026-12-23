@@ -4,6 +4,7 @@
   "app-ass-export.js",
   "app-config-runtime.js",
   "app-danmaku-cache.js",
+  "app-export-data.js",
   "app-http-routes.js",
   "app-management.js",
   "app-outbound-bridge.js",

@@ -12,6 +12,8 @@ const originalRequest = { 'http:':http.request, 'https:':https.request };
 const explicitSource = new AsyncLocalStorage();
 let sourceContext;
 let boundCore;
+let coreFakeIpPolicy = false;
+function coreHandlesFakeIp() { return coreFakeIpPolicy; }
 let fromCore = require;
 
 // The core's own node_modules can shadow the App's bundled undici.
@@ -80,9 +82,25 @@ async function bindCoreSourceContext(directory) {
   fromCore = directory
     ? require('node:module').createRequire(path.resolve(directory, 'utils/http-util.js'))
     : require;
-  sourceContext = undefined;
+  let nextSourceContext;
+  let nextFakeIpPolicy = false;
+  try {
+    const load = relative => import(pathToFileURL(path.join(directory, relative)).href);
+    const httpUtil = await load('utils/http-util.js');
+    nextSourceContext = httpUtil.sourceLogContext;
+    // Detect the loaded core's capabilities, including PR builds with the same
+    // version. An unset variable and an explicitly empty pool are both valid.
+    if (typeof httpUtil.resolvePublicHttpTarget === 'function') {
+      const [config, guard] = await Promise.all([load('configs/envs.js'), load('utils/http-shared-ssrf.js')]);
+      nextFakeIpPolicy = typeof config.Envs?.resolveSsrfFakeIpRanges === 'function' &&
+        typeof guard.isFakeIpAddress === 'function';
+    }
+  } catch {
+    // Older or partial core layouts keep the legacy lookup fallback.
+  }
+  sourceContext = nextSourceContext;
+  coreFakeIpPolicy = nextFakeIpPolicy;
   boundCore = undefined;
-  try { sourceContext = (await import(pathToFileURL(path.join(directory,'utils/http-util.js')).href)).sourceLogContext; } catch {}
   for (const relative of ['configs/globals.js','config/globals.js']) {
     try {
       const mod=await import(pathToFileURL(path.join(directory,relative)).href);
@@ -317,4 +335,4 @@ async function proxyFetch(input, init, route, nativeFetch) {
     redirected=true;
   }
 }
-module.exports={fetchForCoreAgent,coreProxySources,coreProxyConfig,validateProxyConfig,routeFor,sourceFor,withSource,withRoute,setProxySettingsReader,bindCoreSourceContext,resolveCoreTarget,coreProbeTarget,declaredAiyifanTarget,requestThroughProxy,proxyFetch};
+module.exports={fetchForCoreAgent,coreHandlesFakeIp,coreProxySources,coreProxyConfig,validateProxyConfig,routeFor,sourceFor,withSource,withRoute,setProxySettingsReader,bindCoreSourceContext,resolveCoreTarget,coreProbeTarget,declaredAiyifanTarget,requestThroughProxy,proxyFetch};

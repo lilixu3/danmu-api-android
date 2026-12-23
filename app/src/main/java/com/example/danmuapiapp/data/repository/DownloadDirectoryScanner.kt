@@ -150,11 +150,7 @@ internal object DownloadDirectoryScanner {
             DanmuDownloadFormat.IqiyiXml -> text.contains("<danmu>")
             DanmuDownloadFormat.TucaoXml -> text.startsWith("<?xml") || text.startsWith("<i")
             DanmuDownloadFormat.Delimited -> DanmuPayloadInspector.isDelimitedRow(text.substringBefore('\n'))
-            else -> {
-                val schema = DanAnyJson[format] ?: return false
-                if (schema.keys.isEmpty()) text.startsWith("[")
-                else text.startsWith("{") && schema.keys.all { text.contains("\"$it\"") }
-            }
+            else -> DanAnyJson[format]?.matchesPrefix(text) == true
         }
     }
 }

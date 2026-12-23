@@ -16,12 +16,13 @@ try {
   cpSync(resolve(upstream, 'danmu_api'), core, { recursive: true });
   cpSync(resolve(upstream, 'package.json'), join(core, 'package.json'));
   symlinkSync(join(runtime, 'node_modules'), join(work, 'node_modules'));
-  const { installAssExport } = createRequire(import.meta.url)(join(runtime, 'app-ass-export.js'));
-  installAssExport(core);
+  const { installExportHooks } = createRequire(import.meta.url)(join(runtime, 'app-ass-export.js'));
+  installExportHooks(core);
   const { convertDanAny, danAnyFormatCatalog, setDanAnyBackendForTest } =
     await import(pathToFileURL(join(core, 'utils/dan-any.js')));
   const { parseLocalDanmu } = await import(pathToFileURL(join(core, 'utils/local-danmu-parser.js')));
-  const input = { count: 1, comments: [{ p: '1.05,1,16777215,test', m: '测试示例,a' }] };
+  const message = '测试示例,a\b\t<&>🙂';
+  const input = { count: 1, comments: [{ p: '1.05,1,4294967295,test', m: message }] };
   mkdirSync(samples, { recursive: true });
   const save = (name, data) => writeFileSync(join(samples, name), data, { flag: 'wx' });
   save('json', JSON.stringify(input));
@@ -31,18 +32,22 @@ try {
     if (format === 'ass') assert.match(out.data, /PlayResX: 1280/);
     const bytes = Buffer.from(out.type === 'json' ? JSON.stringify(out.data) : out.data);
     assert.ok(bytes.length, format);
+    if (out.type === 'xml') assert.ok(!bytes.includes(8), format);
+    assert.equal(input.comments[0].m, message);
     save(format, bytes);
-    if (format === 'xigua.pb') {
+    if (out.type === 'binary' || format === 'generic.delimited') {
+      const filename = 'test.' + (out.filename || 'generic.delimited.csv');
       for (const backend of ['js', 'wasm']) {
         setDanAnyBackendForTest(backend);
-        const parsed = await parseLocalDanmu(bytes, 'test.xigua.pb');
+        const parsed = await parseLocalDanmu(bytes, filename);
         assert.equal(parsed.format, format);
-        assert.equal(parsed.comments[0].m, input.comments[0].m);
+        assert.equal(parsed.comments.length, 1);
+        assert.equal(parsed.comments[0].m, format === 'generic.delimited' ? '测试示例,a  <&>🙂' : message);
       }
       setDanAnyBackendForTest('auto');
     }
   }
-  console.log('35 core exports and Xigua JS/WASM imports OK');
+  console.log('35 core exports and binary/CSV JS/WASM imports OK');
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

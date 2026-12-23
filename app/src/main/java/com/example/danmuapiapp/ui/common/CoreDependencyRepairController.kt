@@ -3,11 +3,29 @@ package com.example.danmuapiapp.ui.common
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.danmuapiapp.domain.model.ApiVariant
 import com.example.danmuapiapp.domain.model.CoreDependencyRepairRequest
 import com.example.danmuapiapp.domain.repository.CoreRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+
+internal suspend fun CoreRepository.prepareVariantSwitch(
+    variant: ApiVariant,
+    notify: (String) -> Unit
+): Boolean {
+    return try {
+        val pending = prepareInstalledCoreDependencyRepair(variant)
+        if (pending != null) notify("目标核心依赖未就绪，修复后请重新切换")
+        pending == null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        notify("检查目标核心依赖失败：${error.message}")
+        false
+    }
+}
 
 class CoreDependencyRepairController(
     private val scope: CoroutineScope,
@@ -116,7 +134,7 @@ class CoreDependencyRepairController(
                             onSuccess = {
                                 val message = try {
                                     onApplied(latestRequest)
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
                                         "依赖已修复，但后续操作失败：${error.message ?: "未知错误"}"

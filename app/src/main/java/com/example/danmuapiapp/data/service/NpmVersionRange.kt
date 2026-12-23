@@ -2,9 +2,7 @@ package com.example.danmuapiapp.data.service
 
 /**
  * Small fail-closed evaluator for the npm ranges used by the core's direct
- * dependencies. Resolution still happens in the signed pack CI; this helper
- * only verifies that an installed exact package version satisfies the source
- * declaration.
+ * dependencies. It checks an exact package version against the source declaration.
  */
 internal object NpmVersionRange {
     private val preReleasePattern = Regex("(?:^|[\\s<>=~^|])v?\\d+\\.\\d+\\.\\d+-[0-9A-Za-z-]")
@@ -23,6 +21,10 @@ internal object NpmVersionRange {
         val componentCount: Int,
         val wildcardIndex: Int? = null
     )
+
+    fun highest(versions: Sequence<String>): String? =
+        versions.mapNotNull { raw -> parseVersion(raw)?.let { it.version to raw } }
+            .maxByOrNull { it.first }?.second
 
     fun isSatisfied(rawRange: String, rawVersion: String): Boolean {
         val normalizedVersion = rawVersion.trim()

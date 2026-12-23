@@ -137,6 +137,67 @@ test('core source context works without editing core; explicit routes bypass leg
  }finally{await routing.bindCoreSourceContext('');fs.rmSync(directory,{recursive:true,force:true});}
 });
 
+test('the active core owns Fake-IP policy across reloads, including an explicitly disabled pool', async t => {
+  const dns = require('node:dns/promises');
+  const { NativeResolver } = require('../app/src/main/assets/nodejs-project/app-outbound-dns.js');
+  const { createConfigRuntime } = require('../app/src/main/assets/nodejs-project/app-config-runtime.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'app-dns-core-'));
+  function fixture(name, config, guard) {
+    const dir = path.join(root, name);
+    fs.mkdirSync(path.join(dir, 'utils'), { recursive:true });
+    fs.mkdirSync(path.join(dir, 'configs'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+    fs.writeFileSync(path.join(dir, 'utils/http-util.js'), 'export function resolvePublicHttpTarget() {}');
+    fs.writeFileSync(path.join(dir, 'configs/envs.js'), config
+      ? 'export class Envs { static resolveSsrfFakeIpRanges() {} }' : 'export class Envs {}');
+    if (guard) fs.writeFileSync(path.join(dir, 'utils/http-shared-ssrf.js'), 'export function isFakeIpAddress() {}');
+    return dir;
+  }
+  const env = {};
+  const runtime = createConfigRuntime({ env, fs, home:root });
+  const records = [{ address:'198.18.0.27', family:4 }];
+  let answer = records;
+  const original = t.mock.method(dns, 'lookup', async () => answer);
+  const doh = t.mock.method(NativeResolver.prototype, 'records', async (_, type) =>
+    type === 1 ? [{ address:'1.1.1.1' }] : []);
+  const lookup = () => dns.lookup('api.pleasfun.com', { all:true, verbatim:true });
+  const bridge = installBridge({ env:() => env });
+  try {
+    const old = fixture('old', false, false);
+    const modern = fixture('modern', true, true);
+    const partial = fixture('partial', true, false);
+    await routing.bindCoreSourceContext(modern);
+    for (const text of ['', 'SSRF_FAKE_IP_RANGES=198.19.0.0/16', 'SSRF_FAKE_IP_RANGES=', '']) {
+      runtime.replaceDotEnv(runtime.parseDotEnv(text));
+      assert.equal(env.SSRF_FAKE_IP_RANGES, text.split('=')[1]);
+      assert.equal(await lookup(), records);
+    }
+    const pending = Promise.withResolvers();
+    answer = pending.promise;
+    const inFlight = lookup();
+    await routing.bindCoreSourceContext(old);
+    pending.resolve(records);
+    assert.equal(await inFlight, records);
+    assert.equal(doh.mock.callCount(), 0);
+
+    answer = records;
+    env.SSRF_FAKE_IP_RANGES = '198.18.0.0/15';
+    for (const dir of [old, partial, fixture('no-config', false, true)]) {
+      await routing.bindCoreSourceContext(dir);
+      assert.deepEqual(await lookup(), [{ address:'1.1.1.1', family:4 }]);
+    }
+    await routing.bindCoreSourceContext(modern);
+    assert.equal(await lookup(), records);
+    assert.equal(doh.mock.callCount(), 6);
+  } finally {
+    bridge.stop();
+    runtime.dispose();
+    await routing.bindCoreSourceContext('');
+    fs.rmSync(root, { recursive:true, force:true });
+  }
+  assert.equal(dns.lookup, original);
+});
+
 test('global direct defaults migrate to core inheritance; per-source direct and App node overrides remain explicit',()=>{
  const config=routing.validateProxyConfig({enabled:true,routeVersion:2,defaultRoute:'direct',rules:{aiyifan:'direct',tmdb:'node:one'},
   nodes:[{id:'one',type:'http',host:'proxy.test',port:2080,username:'user',password:'pass'}]});

@@ -125,12 +125,16 @@ try {
   await new Promise(resolve => server.close(resolve));
 }
 const fromAss = createRequire(fromRuntime.resolve('@dan-uni/dan-any-ext-ass'));
+const currentCore = await import(pathToFileURL(fromRuntime.resolve('@dan-uni/dan-any/core/dan_any')));
+assert.equal(typeof currentCore.normalizeInput, 'function');
 for (const [subpath, symbol] of [['core/main/pure', 'UniDB'], ['adapters', 'DdplayAdapter']]) {
   const name = '@dan-uni/dan-any/' + subpath;
-  const legacy = await import(pathToFileURL(fromRuntime.resolve(name)));
+  // The extension keeps the v2 package private to its own dependency tree.
+  // This proves an old core can still resolve its legacy ABI beside the v3 bundle.
   const nested = await import(pathToFileURL(fromAss.resolve(name).replace(/\.cjs$/, '.mjs')));
-  assert.equal(typeof legacy[symbol], 'function');
-  assert.equal(legacy[symbol], nested[symbol]);
+  const bridged = await import(pathToFileURL(fromRuntime.resolve(name)));
+  assert.equal(typeof nested[symbol], 'function');
+  assert.equal(bridged[symbol], nested[symbol], `${name} must bridge to the same nested legacy module`);
 }
 const { adapterCatalog } = await import(pathToFileURL(fromRuntime.resolve('@dan-uni/dan-any/adapters/catalog')));
 assert.ok(adapterCatalog.some(item => item.npmPath === 'adapters/generic/ass'));

@@ -90,78 +90,21 @@ async function importRuntimePackage(specifier) {
   return import(pathToFileURL(resolve(dirname(packageJson), target)).href);
 }
 
-const adapters = await importRuntimePackage('@dan-uni/dan-any/adapters');
-const pureCore = await importRuntimePackage('@dan-uni/dan-any/core/main/pure');
+const catalog = await importRuntimePackage('@dan-uni/dan-any/adapters/catalog');
+const core = await importRuntimePackage('@dan-uni/dan-any/core/dan_any');
+const danuniPb = await importRuntimePackage('@dan-uni/dan-any/adapters/danuni/v2-pb');
+const genericAss = await importRuntimePackage('@dan-uni/dan-any/adapters/generic/ass');
 
-for (const exportName of [
-  'ArtplayerMetadata',
-  'BiliXmlMetadata',
-  'DanuniJsonMetadata',
-  'DdplayMetadata',
-  'VodMetadata',
-]) {
-  assert.equal(
-    typeof adapters[exportName]?.type,
-    'string',
-    `@dan-uni/dan-any 缺少可用导出：${exportName}.type`,
-  );
-}
-assert.equal(typeof pureCore.UniDB, 'function', 'UniDB 导出不可用');
-
-const parsedBili = adapters.BiliCommonParser(
-  { $UniDB: { DMIDGenerator: () => 'smoke-dmid' } },
-  {
-    id: 1n,
-    idStr: '1',
-    oid: 1n,
-    progress: 1000,
-    mode: 1,
-    fontsize: 25,
-    color: 0xffffff,
-    midHash: '0123456789abcdef',
-    content: 'smoke',
-    ctime: 1n,
-    weight: 1,
-    pool: 0,
-    attr: 0,
-  },
-);
-assert.equal(parsedBili.mode, 'Normal');
-assert.deepEqual(parsedBili.attr, []);
-
-const db = new pureCore.UniDB().init();
-const chunk = db.makeChunk({});
-chunk.upsertDanmakus(
-  [
-    {
-      SOID: 'smoke-source',
-      progress: 1000,
-      mode: 'Normal',
-      fontsize: 25,
-      color: 0xffffff,
-      senderID: 'smoke-sender',
-      content: 'smoke-content',
-      ctime: new Date(0),
-      weight: 1,
-      pool: 'Def',
-      attr: ['Protect', 'HighLike'],
-      platform: 'smoke',
-      extra: null,
-    },
-  ],
-  true,
-);
-assert.equal(chunk.$count, 1);
-assert.equal(typeof chunk.$danmakus[0].DMID, 'string');
-assert(chunk.$danmakus[0].DMID.length > 0);
-assert.equal(db.listChunks().length, 1);
+assert.equal(typeof catalog.adapterCatalog, 'object', 'dan-any adapter catalog 不可用');
+assert(Object.keys(catalog.adapterCatalog).length > 20, 'dan-any adapter catalog 不完整');
+assert.equal(typeof catalog.FORMAT_ALIASES, 'object', 'dan-any format aliases 不可用');
+assert.equal(typeof core.normalizeInput, 'function', 'dan-any core normalizeInput 不可用');
+assert.equal(typeof danuniPb.exportBytes, 'function', 'danuni v2 protobuf 导出不可用');
+assert.equal(typeof danuniPb.importBytes, 'function', 'danuni v2 protobuf 导入不可用');
+assert.equal(typeof genericAss.exportBytes, 'function', 'generic ASS 导出不可用');
 
 const { AssTransformerLikePluginConfigurator } = await importRuntimePackage('@dan-uni/dan-any-ext-ass');
-const ass = await chunk.plugin(AssTransformerLikePluginConfigurator({
-  font: '25px sans-serif',
-  measureText: text => ({ width: text.length * 25 }),
-}, { substyle: { includeRaw: false } }));
-assert.match(ass, /^Dialogue: [^,]*,0:00:01\.00,.*smoke-content/m);
+assert.equal(typeof AssTransformerLikePluginConfigurator, 'function', 'ASS 扩展依赖不可用');
 
 const { ConverterFactory } = await importRuntimePackage('opencc-js/core');
 const { default: simplifiedToTraditionalCharacters } =

@@ -96,7 +96,7 @@
 ## 4. 运行时资产与 Node 服务
 
 `app/src/main/assets/nodejs-project/` 是内嵌 Node 服务的根目录，手写资产清单
-`app-runtime-assets.json` 是**唯一事实来源**（当前 27 项、含清单共 28 个文件）。
+`app-runtime-assets.json` 是**唯一事实来源**。新增宿主文件时同步更新清单。
 
 - 校验与复制逻辑集中在 `scripts/refactoring/runtime_assets.py`：只接受相对 POSIX 路径，
   拒绝绝对路径、`.`/`..` 越界与重复项，支持递归子目录，但排除 `node_modules` 与 `config`。

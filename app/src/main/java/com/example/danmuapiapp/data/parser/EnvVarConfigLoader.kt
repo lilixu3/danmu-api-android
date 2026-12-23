@@ -230,7 +230,10 @@ object EnvVarConfigLoader {
                 "timeline-offset", "timelineoffset" -> EnvType.TIMELINE_OFFSET
                 else -> EnvType.TEXT
             }
-            EnvVarDef(key, category, type, desc, options, min, max, inferSensitive(key))
+            val description = if (key == "DAN_ANY_MODE" && "lite" in options) {
+                "弹幕解析与转换模式。App 默认使用 lite，减少内存占用和切集等待。auto 由核心选择，dual 先轻量返回再按需后台全量转换，full 直接全量转换，弹幕较多时可能超出内存预算。"
+            } else desc
+            EnvVarDef(key, category, type, description, options, min, max, inferSensitive(key))
         }
     }
 
@@ -367,7 +370,7 @@ object EnvVarConfigLoader {
         val nextIndex: Int
     )
 
-    private fun parseDefaultValues(content: String): Map<String, String> {
+    internal fun parseDefaultValues(content: String): Map<String, String> {
         val out = linkedMapOf<String, String>()
         val constLiterals = parseConstLiteralMap(content)
         var cursor = 0
@@ -383,6 +386,13 @@ object EnvVarConfigLoader {
             if (parsed.key.isBlank() || out.containsKey(parsed.key)) continue
             val value = evalDefaultExpr(parsed.defaultExpr, constLiterals) ?: continue
             out[parsed.key] = value
+        }
+        // Match the host's per-core default without turning it into a saved user setting.
+        if ("DAN_ANY_MODE" in content) {
+            val catalog = runCatching { parseCatalogContent(content) }.getOrDefault(emptyList())
+            if (catalog.any { it.key == "DAN_ANY_MODE" && "lite" in it.options }) {
+                out["DAN_ANY_MODE"] = "lite"
+            }
         }
         return out
     }

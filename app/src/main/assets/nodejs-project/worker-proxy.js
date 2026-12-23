@@ -212,7 +212,7 @@ async function loadWorker() {
   }
   const workerPath = path.join(projectDir, variantDir, 'worker.js');
   const workerUrl = pathToFileURL(workerPath).href;
-  require('./app-ass-export.js').installAssExport(path.join(projectDir, variantDir));
+  require('./app-ass-export.js').installExportHooks(path.join(projectDir, variantDir));
   const mod = await import(workerUrl);
   const coreHandler = typeof mod.handleRequestWithTrace === 'function' ? mod.handleRequestWithTrace : mod.handleRequest;
   if (typeof coreHandler !== 'function') {

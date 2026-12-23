@@ -22,7 +22,7 @@ internal fun copyDirectoryOrThrow(
 }
 
 // Keep extraction and activation on the same filesystem, including custom Download directories.
-internal fun <T> withDependencyStagingDirectory(coreDir: File, install: (File) -> T): T {
+internal inline fun <T> withDependencyStagingDirectory(coreDir: File, install: (File) -> T): T {
     val directory = File(coreDir, ".dependencies-staging-${UUID.randomUUID()}")
     if (!directory.mkdir()) throw IOException("无法创建依赖解压目录：$directory")
     val cleanup = Closeable {
@@ -31,7 +31,21 @@ internal fun <T> withDependencyStagingDirectory(coreDir: File, install: (File) -
     return cleanup.use { install(directory) }
 }
 
-internal fun replaceInstalledCoreDependencies(
+// The trial runs against the exact module resolution layout that the candidate will use.
+// Restore its previous files if the trial fails or is cancelled, so a manual retry starts clean.
+internal suspend fun installAndProbeDependencies(
+    candidate: File,
+    prepare: suspend (File) -> Unit,
+    probe: suspend () -> Unit
+) {
+    withDependencyStagingDirectory(candidate) { overlay ->
+        candidate.resolve("package.json").copyTo(overlay.resolve("package.json"))
+        prepare(overlay)
+        replaceInstalledCoreDependencies(overlay, candidate) { probe() }
+    }
+}
+
+internal inline fun replaceInstalledCoreDependencies(
     stagingCoreDir: File,
     installedCoreDir: File,
     afterInstall: () -> Unit = {},
@@ -51,18 +65,13 @@ internal fun replaceInstalledCoreDependencies(
         ".node_modules-backup-${UUID.randomUUID()}"
     )
     val metadataNames = listOf(
+        NpmDependencyInstaller.RECEIPT,
         RuntimeDependencyPackProtocol.INSTALLED_MANIFEST_FILE,
         LocalRuntimeDependencyArchiveImporter.LOCAL_IMPORT_AUDIT_FILE,
         RuntimeDependencyPackProtocol.LEGACY_INSTALLED_LOCK_FILE
     )
     val previousMetadata = metadataNames.associateWith { name ->
         File(installedCoreDir, name).takeIf { it.isFile }?.readBytes()
-    }
-
-    fun moveDirectory(source: File, target: File) {
-        if (!source.renameTo(target)) {
-            throw IOException("无法移动核心依赖目录：$source -> $target")
-        }
     }
 
     var originalMoved = false
@@ -133,5 +142,11 @@ internal fun cleanupStaleCoreDirectories(
         ) {
             runCatching { directory.deleteRecursively() }
         }
+    }
+}
+
+private fun moveDirectory(source: File, target: File) {
+    if (!source.renameTo(target)) {
+        throw IOException("无法移动核心依赖目录：$source -> $target")
     }
 }

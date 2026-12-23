@@ -56,10 +56,13 @@ function publicAddress(address) {
 // The core validates all DNS answers before fetch, then pins the connection.
 // Only replace an entirely synthetic answer to that specific lookup. A failed
 // re-query must never let the core fall back to an unpinned connection.
-function installCoreDnsLookup(readConfig, { exchange } = {}) {
+function installCoreDnsLookup(readConfig, { exchange, coreHandlesFakeIp = () => false } = {}) {
   const original = dns.lookup;
   let resolver, stopped = false;
   async function lookup(host, options) {
+    // Decide before awaiting DNS so a core switch cannot change an in-flight
+    // lookup. A capable core must validate the original answers itself.
+    if (coreHandlesFakeIp()) return original(host, options);
     const records = await original(host, options);
     if (stopped || !options?.all || !options.verbatim || !SOURCE_HOSTS.has(host) ||
         !records.length || !records.every(record => syntheticAddress(record.address))) return records;
