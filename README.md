@@ -5,8 +5,9 @@
 用安卓手机或平板，给支持 **自定义弹幕 API** 的播放器提供弹幕。
 
 <p align="center">
-  <a href="https://github.com/lilixu3/danmu-api-android/releases/latest"><img src="docs/images/download.svg" width="118" align="middle" alt="下载最新版 APK"></a>
-  &nbsp;<a href="#后台设置">后台设置</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://github.com/lilixu3/danmu-api-android/releases/latest"><img src="docs/images/download.svg" width="92" alt="下载最新版 APK"></a>
+  <a href="#后台设置"><img src="docs/images/background-link.svg" width="92" alt="后台设置"></a>
+  <a href="#常见问题"><img src="docs/images/faq-link.svg" width="92" alt="常见问题"></a>
 </p>
 
 ## 快速上手
