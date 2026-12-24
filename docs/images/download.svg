@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="134" height="42" viewBox="0 0 134 42">
+  <title>下载最新版 APK</title>
+  <rect width="134" height="42" rx="12" fill="#245ac9"/>
+  <path d="M25 11v12m-5-5 5 5 5-5m-13 6v3q0 2 2 2h12q2 0 2-2v-3"
+        fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="44" y="27" fill="white" font-family="system-ui, sans-serif" font-size="17" font-weight="600">下载 APK</text>
+</svg>

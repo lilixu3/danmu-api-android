@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="134" viewBox="0 0 540 134" font-family="system-ui, sans-serif">
+  <title>让弹幕 API 在后台继续运行</title>
+  <desc>电池使用设为无限制，允许后台联网，在最近任务里锁定应用卡片。</desc>
+  <style>
+    .panel { fill: #eff4fc }
+    .label { fill: #1a3255 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #1c2b46 }
+      .label { fill: #f1f6ff }
+    }
+  </style>
+  <g class="panel">
+    <rect width="174" height="134" rx="18"/>
+    <rect x="183" width="174" height="134" rx="18"/>
+    <rect x="366" width="174" height="134" rx="18"/>
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- Battery -->
+    <circle cx="87" cy="49" r="33" fill="#baeee2"/>
+    <rect x="59" y="34" width="52" height="30" rx="7" fill="#168174" stroke="#105d5e" stroke-width="3"/>
+    <path d="M117 44v10" stroke="#105d5e" stroke-width="4"/>
+    <path d="m90 36-15 15h9l-4 12 15-16h-9z" fill="white" stroke="white" stroke-width="1.5"/>
+    <!-- Wi-Fi -->
+    <circle cx="270" cy="49" r="33" fill="#c1ddff"/>
+    <path d="M245 41q25-22 50 0m-42 11q17-15 34 0m-25 10q8-8 16 0" stroke="#2056b3" stroke-width="6" fill="none"/>
+    <circle cx="270" cy="71" r="3.5" fill="#2056b3"/>
+    <!-- Locked task in Recents -->
+    <circle cx="453" cy="49" r="33" fill="#ffdfcc"/>
+    <g stroke="#8b493c" stroke-width="3">
+      <rect x="433" y="25" width="35" height="48" rx="6" fill="white"/>
+      <path d="M442 36h17m-17 7h10" stroke="#cc8070"/>
+      <path d="M460 55v-5a7 7 0 0 1 14 0v5" fill="none"/>
+      <rect x="454" y="54" width="26" height="20" rx="5" fill="#ffa97b"/>
+      <path d="M467 62v4"/>
+    </g>
+  </g>
+  <g class="label" font-weight="600" font-size="22" text-anchor="middle">
+    <text x="87" y="113">电池无限制</text>
+    <text x="270" y="113">允许后台联网</text>
+    <text x="453" y="113">锁定应用卡片</text>
+  </g>
+</svg>

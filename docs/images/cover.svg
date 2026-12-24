@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 316" width="1024" height="316" font-family="system-ui, sans-serif">
+  <title>弹幕 API Android · 手机开服务，大屏看弹幕</title>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".5">
+      <stop stop-color="#101c42"/>
+      <stop offset=".58" stop-color="#1b3471"/>
+      <stop offset="1" stop-color="#2859a1"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#405bb4"/>
+      <stop offset=".44" stop-color="#a187ca"/>
+      <stop offset=".74" stop-color="#ff9992"/>
+      <stop offset="1" stop-color="#ffce8c"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#908ed2"/>
+      <stop offset="1" stop-color="#242e69"/>
+    </linearGradient>
+    <linearGradient id="phone" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#182e72"/>
+      <stop offset=".65" stop-color="#245dc8"/>
+      <stop offset="1" stop-color="#13b1da"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1024" height="316" rx="28"/></clipPath>
+    <clipPath id="screen"><rect x="588" y="50" width="364" height="194" rx="11"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#night)" d="M0 0h1024v316H0z"/>
+    <g fill="none" stroke="#95c7ff">
+      <circle cx="770" cy="151" r="272" stroke-opacity=".13"/>
+      <circle cx="770" cy="151" r="316" stroke-opacity=".09"/>
+      <path d="M-20 300Q216 260 518 318T1060 240" stroke-opacity=".12"/>
+    </g>
+    <g stroke-linecap="round" stroke-width="8" opacity=".28">
+      <path stroke="#60a5fa" d="M-10 66H25m321-23h65m540 163h88"/>
+      <path stroke="#34d399" d="M398 60h58m489 128h46M34 268h76"/>
+      <path stroke="#f472b6" d="M-4 285h62M874 23h61"/>
+    </g>
+    <g fill="#b6e4ff">
+      <path d="m450 181 3 9 9 3-9 3-3 9-3-9-9-3 9-3zM987 82l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
+      <circle cx="405" cy="109" r="2.5"/><circle cx="981" cy="262" r="2.5"/>
+      <circle cx="546" cy="31" r="2"/><circle cx="416" cy="262" r="2"/>
+    </g>
+  </g>
+
+  <!-- Wordmark -->
+  <g fill="#80f1cd">
+    <path d="M66 84a20 20 0 0 1 40 0Z"/>
+    <path d="m75 68-5-8m27 8 5-8" stroke="#80f1cd" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="77" cy="76" r="2.3" fill="#142952"/>
+    <circle cx="95" cy="76" r="2.3" fill="#142952"/>
+    <text x="120" y="84" font-size="25" font-weight="700" letter-spacing="4">ANDROID</text>
+  </g>
+  <text x="60" y="178" fill="white" font-size="84" font-weight="800" stroke="white" stroke-width="1.6">弹幕 API</text>
+  <text x="65" y="238" fill="#d9ebff" font-size="32" font-weight="500" letter-spacing="1">手机开服务，大屏看弹幕</text>
+
+  <!-- Living room screen -->
+  <ellipse cx="738" cy="277" rx="246" ry="12" fill="#09183c" opacity=".35"/>
+  <path d="m650 248-26 27h15l30-27m213 0 20 27h15l-17-27" fill="#a5cafd"/>
+  <rect x="579" y="41" width="382" height="213" rx="19" fill="#111d3f" stroke="#accfff" stroke-width="3"/>
+  <g clip-path="url(#screen)">
+    <path fill="url(#sky)" d="M588 50h364v126H588z"/>
+    <circle cx="802" cy="148" r="45" fill="#ffd59e" opacity=".23"/>
+    <circle cx="802" cy="148" r="28" fill="#fff4c1"/>
+    <path fill="#ffd8ba" opacity=".64" d="M590 122h95l-23-5h-11l-17-6-44 5zm166 19h-52l17-4h21zm194-21-26-4-20 6h-25l-13 4h88z"/>
+    <path fill="#866aa3" d="m586 129 36 7 11-3 41 9 10 5 31 1 12 6 36 3 21 15 24 4H588zm236 36 30-7 46-12 31-15 24 3v42H816z"/>
+    <path fill="#504c8f" d="m588 138 42 3 22 10 19-2 22 10 25 3 25 10h-155zm252 34 28-13 27 1 25-16 33-2v32z"/>
+    <path fill="url(#sea)" d="M588 171h364v73H588z"/>
+    <path fill="#ffbe9d" d="M746 171h109l-27 3h-48zm29 6h53l-17 2h-27zm8 6h32l-17 3zm3 7h40l-25 3zm-11 8h36l-11 2zm18 8h20l-10 2z"/>
+    <path stroke="#ffd0c9" stroke-opacity=".58" stroke-width="2" stroke-linecap="round" d="M677 181h42m14-3h23m97 4h45m-240 9h16m33 8h30m9-10h17m87 14h28"/>
+    <!-- Headland and lighthouse -->
+    <g fill="#263263">
+      <path d="m829 194 27-6 10-8 21-4 8-7 28-2 34-15v60h-95z"/>
+      <path d="M876 174v-12l9-8 10 8v12zm21-41h20l-10-9zm2 0h16v10h-16z"/>
+      <path d="M907 125v-7m-13 26h26" stroke="#263263" stroke-width="3"/>
+    </g>
+    <path d="m901 146-4 27h19l-4-27z" fill="#ffe0bd"/>
+    <path d="m900 152-1 9h15l-1-9z" fill="#e97380"/>
+    <path fill="#ffeaa1" d="M903 135h8v6h-8zm-21 28h5v6h-5z"/>
+    <path fill="#192656" d="m583 157 45 12 25 11 8 9 49 5 41 25 64 10 85-18 53-25v60H585z"/>
+    <g font-size="20" font-weight="700" fill="white" stroke="#182a60" stroke-opacity=".65" stroke-width="3" paint-order="stroke">
+      <text x="612" y="83">来了来了</text>
+      <text x="776" y="105" fill="#fff3aa">这帧好美！</text>
+      <text x="892" y="76">+1</text>
+    </g>
+    <g stroke-linecap="round" stroke-width="4">
+      <path stroke="#fff" opacity=".32" d="M639 226h292"/>
+      <path stroke="#71ead5" d="M639 226h131"/>
+    </g>
+    <circle cx="770" cy="226" r="5" fill="white"/>
+    <path fill="white" d="M615 219v14l11-7z"/>
+  </g>
+
+  <!-- Android phone, using the three bars of the launcher icon -->
+  <g transform="translate(502 128) rotate(-8 45 76)">
+    <rect x="0" y="0" width="90" height="154" rx="19" fill="#0e1b44" stroke="#b2d7ff" stroke-width="3"/>
+    <rect x="6" y="6" width="78" height="142" rx="14" fill="url(#phone)"/>
+    <circle cx="45" cy="14" r="3" fill="#111d3f"/>
+    <circle cx="45" cy="71" r="27" fill="#193a88" stroke="white" stroke-width="5"/>
+    <g stroke-width="5" stroke-linecap="round">
+      <path d="M32 63h19" stroke="#76beff"/>
+      <path d="M36 72h24" stroke="#4ee6ae"/>
+      <path d="M29 81h17" stroke="#ff8ac5"/>
+    </g>
+    <path d="M30 138h30" stroke="#ccdeff" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g stroke="#86f5d5" stroke-width="6" fill="none" stroke-linecap="round">
+    <path d="M501 87q24-22 48 0m-39 11q15-14 30 0"/>
+    <circle cx="525" cy="109" r="4" fill="#86f5d5" stroke="none"/>
+  </g>
+</svg>
