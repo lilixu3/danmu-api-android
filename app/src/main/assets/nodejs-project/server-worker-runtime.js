@@ -36,6 +36,7 @@ function createServerWorkerRuntime(options) {
   const now = options.now || Date.now;
 
   let activeState = null;
+  let starting = null;
   let requestSeq = 1;
   let workerSupport = null;
   let WorkerCtor = null;
@@ -100,6 +101,7 @@ function createServerWorkerRuntime(options) {
   }
 
   function onWorkerExit(state, error) {
+    state.ready = false;
     if (state.readyResolve) {
       state.readyReject && state.readyReject(error || new Error('worker exit'));
       state.readyResolve = null;
@@ -155,7 +157,12 @@ function createServerWorkerRuntime(options) {
       onWorkerExit(state, new Error(`worker exit ${code}`));
     });
 
-    await withTimeout(state.readyPromise, READY_TIMEOUT_MS, 'worker ready timeout');
+    try {
+      await withTimeout(state.readyPromise, READY_TIMEOUT_MS, 'worker ready timeout');
+    } catch (error) {
+      await terminateWorker(state);
+      throw error;
+    }
     state.ready = true;
     return state;
   }
@@ -175,11 +182,25 @@ function createServerWorkerRuntime(options) {
 
   async function ensureActiveWorkerForVariant(variantKey, info, forceReload = false) {
     if (!forceReload && activeState && activeState.variantKey === variantKey && activeState.ready) return activeState;
-    const next = await spawnWorker(variantKey, info);
-    const previous = activeState;
-    activeState = next;
-    if (previous) scheduleWorkerShutdown(previous);
-    return next;
+    // Concurrent requests observing the same failure share one replacement.
+    if (starting?.variantKey === variantKey && !forceReload) return starting.promise;
+    const pending = {variantKey};
+    starting = pending;
+    try {
+      pending.promise = spawnWorker(variantKey, info).then(next => {
+        if (starting !== pending) {
+          scheduleWorkerShutdown(next);
+          throw new Error('worker startup superseded');
+        }
+        const previous = activeState;
+        activeState = next;
+        if (previous) scheduleWorkerShutdown(previous);
+        return next;
+      });
+      return await pending.promise;
+    } finally {
+      if (starting === pending) starting = null;
+    }
   }
 
   function shutdownWorker(state) {
@@ -282,8 +303,19 @@ function createServerWorkerRuntime(options) {
       );
       if (!retryable) throw error;
 
+      // An upstream timeout does not imply that the worker event loop is stuck.
+      if (message.includes('worker request timeout') && activeState === state) {
+        const pong = await sendWorkerRequest(state, {type: 'ping'}, 2000, req.signal).catch(() => null);
+        req.signal?.throwIfAborted();
+        if (pong?.pong) throw error;
+      }
+      if (activeState && activeState.variantKey !== variantKey) throw error;
+      if (starting && starting.variantKey !== variantKey) throw error;
+      if (activeState === state) shutdownWorker(state);
+      // Never repeat writes. A later request can create a new worker.
+      if (!['GET', 'HEAD'].includes(payload.method)) throw error;
       log('Worker request failed, retry with respawn:', message);
-      const next = await ensureActiveWorkerForVariant(variantKey, info, true);
+      const next = await ensureActiveWorkerForVariant(variantKey, info);
       if (!next || !next.ready) throw error;
       responseMessage = await sendWorkerRequest(next, payload, REQUEST_TIMEOUT_MS, req.signal);
     }
@@ -340,6 +372,7 @@ function createServerWorkerRuntime(options) {
 
   function takeActiveState() {
     const state = activeState;
+    starting = null;
     activeState = null;
     return state;
   }

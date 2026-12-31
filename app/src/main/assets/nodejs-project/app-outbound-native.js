@@ -96,7 +96,7 @@ async function dialH3(quic,host,ip,records,signal) {
         requestSignal.addEventListener('abort',abortRequest,{once:true});
         try {
           requestSignal.throwIfAborted();
-          // Node 27 alpha.0.4.0 returns the stream directly. Older builds return a promise.
+          // Node 27 can return the stream directly. Older builds return a promise.
           const createdStream=session.createBidirectionalStream({
             headers:pseudoHeaders(target,method,headers),body:body.length?body:undefined,
             onheaders(headers) { if(Number(headers[':status'])>=200)resolveHeaders(headers); },
@@ -207,6 +207,16 @@ class NativeTransport {
 async function startNativeOutbound(config,{transport,capabilities=nativeCapabilities()}={}) {
   if(!transport && (!capabilities.ech || !capabilities.quic))throw new Error('增强直连需要支持 ECH/H3 的 Node + OpenSSL 4 运行时');
   transport??=new NativeTransport(config,{capabilities});
+  // Keep the authenticated loopback endpoint. Drain in-flight requests on the old
+  // transport and give new requests a fresh DNS resolver and connection pool.
+  const draining=new Set();
+  const inFlight=new Map();
+  function networkChanged() {
+    const previous=transport;
+    transport=new NativeTransport(config,{capabilities});
+    if (inFlight.has(previous)) draining.add(previous);
+    else previous.close();
+  }
   const token=randomBytes(32).toString('hex'),expected=Buffer.from(token),controllers=new Set();
   const server=http.createServer(async(local,response)=>{
     const supplied=Buffer.from(String(local.headers['x-danmu-outbound-token']||''));
@@ -219,6 +229,8 @@ async function startNativeOutbound(config,{transport,capabilities=nativeCapabili
     if(!['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(local.method)){fail(405,'method not allowed');return;}
     const budget=Number(local.headers['x-danmu-outbound-timeout']);
     if(!Number.isInteger(budget) || budget<1 || budget>3600000){fail(400,'invalid deadline');return;}
+    const current=transport;
+    inFlight.set(current,(inFlight.get(current)||0)+1);
     const controller=new AbortController();controllers.add(controller);
     const timer=setTimeout(()=>controller.abort(new Error('Enhanced request timeout')),budget);timer.unref?.();
     const cancel=()=>{if(!response.writableFinished)controller.abort(new Error('Downstream closed'));};
@@ -228,15 +240,22 @@ async function startNativeOutbound(config,{transport,capabilities=nativeCapabili
       const chunks=[];let size=0;
       for await(const chunk of local){controller.signal.throwIfAborted();size+=chunk.length;if(size>32*1024*1024)throw new RangeError('Request body exceeds 32 MiB');chunks.push(chunk);}
       controller.signal.throwIfAborted();
-      await transport.request(target,local.method,cleanHeaders(local.headers),Buffer.concat(chunks,size),controller.signal,response);
+      await current.request(target,local.method,cleanHeaders(local.headers),Buffer.concat(chunks,size),controller.signal,response);
     } catch(error) {fail(error instanceof RangeError?413:502,'enhanced outbound request failed');}
-    finally {clearTimeout(timer);controllers.delete(controller);response.removeListener('close',cancel);local.removeListener('aborted',cancel);}
+    finally {
+      const left=inFlight.get(current)-1;
+      if (left) inFlight.set(current,left);
+      else {
+        inFlight.delete(current);
+        if (draining.delete(current)) current.close();
+      }
+      clearTimeout(timer);controllers.delete(controller);response.removeListener('close',cancel);local.removeListener('aborted',cancel);}
   });
   server.headersTimeout=5000;server.requestTimeout=60000;server.maxHeadersCount=200;
   try {await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});}
   catch(error){transport.close();throw error;}
-  return {endpoint:`http://127.0.0.1:${server.address().port}`,token,backend:'node',
-    async close(){for(const controller of controllers)controller.abort();transport.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));},
+  return {endpoint:`http://127.0.0.1:${server.address().port}`,token,backend:'node',networkChanged,
+    async close(){for(const old of draining)old.close();draining.clear();for(const controller of controllers)controller.abort();transport.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));},
   };
 }
 module.exports={startNativeOutbound,NativeTransport,nativeCapabilities,cleanHeaders,pseudoHeaders,dialH2,dialH3};

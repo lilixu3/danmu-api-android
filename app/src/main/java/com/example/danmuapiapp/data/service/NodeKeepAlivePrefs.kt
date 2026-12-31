@@ -71,11 +71,13 @@ object NodeKeepAlivePrefs {
     }
 
     fun isRootMode(context: Context): Boolean {
-        return RuntimeModePrefs.get(context) != RunMode.Normal
+        return RuntimeModePrefs.get(context) == RunMode.Root
     }
 
+    fun usesIndependentRuntime(context: Context) = RuntimeModePrefs.get(context) != RunMode.Normal
+
     fun shouldEnableA11yKeepAlive(context: Context): Boolean {
-        return !isRootMode(context) && isKeepAliveEnabled(context)
+        return !usesIndependentRuntime(context) && isKeepAliveEnabled(context)
     }
 
     fun shouldAllowA11yRestart(context: Context): Boolean {
@@ -135,8 +137,7 @@ object NodeKeepAlivePrefs {
     }
 
     fun shouldScheduleSystemHeartbeat(context: Context): Boolean = shouldScheduleSystemHeartbeat(
-        isRootMode = isRootMode(context),
-        keepAliveEnabled = isKeepAliveEnabled(context),
+        isRootMode = usesIndependentRuntime(context),
         desiredRunning = isDesiredRunning(context),
         heartbeatEnabled = isHeartbeatEnabled(context),
         heartbeatMode = getHeartbeatMode(context)
@@ -144,11 +145,10 @@ object NodeKeepAlivePrefs {
 
     internal fun shouldScheduleSystemHeartbeat(
         isRootMode: Boolean,
-        keepAliveEnabled: Boolean,
         desiredRunning: Boolean,
         heartbeatEnabled: Boolean,
         heartbeatMode: KeepAliveHeartbeatMode
-    ): Boolean = !isRootMode && keepAliveEnabled && desiredRunning && heartbeatEnabled &&
+    ): Boolean = !isRootMode && desiredRunning && heartbeatEnabled &&
         heartbeatMode == KeepAliveHeartbeatMode.System
 
     fun shouldHoldRuntimeWakeLock(

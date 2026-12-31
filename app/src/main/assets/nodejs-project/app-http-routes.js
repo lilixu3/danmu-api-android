@@ -386,6 +386,20 @@ function createHttpRoutes(options) {
         const clientIp = readClientIp(req);
         const method = (req.method || 'GET').toUpperCase();
 
+        // Local liveness only. Never reload config, touch disk, or count probe traffic.
+        if (rawPathname === '/__ping') {
+          const peer = req.socket?.remoteAddress;
+          const local = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
+          if (!local || method !== 'GET' || req.headers.forwarded || req.headers['x-forwarded-for'] || req.headers['x-real-ip']) {
+            res.writeHead(404); res.end(); return;
+          }
+          const last = metricsSnapshot()?.lastRequestAt || 0;
+          const body = JSON.stringify({pid: process.pid, active: last > 0 && now() - last < 180000});
+          res.writeHead(200, {'content-type':'application/json', 'content-length':Buffer.byteLength(body), 'cache-control':'no-store'});
+          res.end(body);
+          return;
+        }
+
         if (rawPathname === '/.well-known/security.txt') {
           res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
           res.end('Not Found');

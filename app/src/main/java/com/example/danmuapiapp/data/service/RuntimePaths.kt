@@ -73,19 +73,27 @@ object RuntimePaths {
         return File(ROOT_RUNTIME_BASE, context.packageName)
     }
 
-    fun currentBaseDir(context: Context): File {
-        return if (currentRunMode(context) != RunMode.Normal) {
-            rootBaseDir(context)
-        } else {
-            normalBaseDir(context)
-        }
+    fun shizukuBaseDir(context: Context): File {
+        val files = context.getExternalFilesDir(null) ?: File(
+            android.os.Environment.getExternalStorageDirectory(),
+            "Android/data/${context.packageName}/files"
+        )
+        return File(files, "shizuku")
     }
+
+    private fun baseDir(context: Context, mode: RunMode): File = when (mode) {
+        RunMode.Root -> rootBaseDir(context)
+        RunMode.Normal -> normalBaseDir(context)
+        RunMode.Shizuku -> shizukuBaseDir(context)
+    }
+
+    fun currentBaseDir(context: Context): File = baseDir(context, currentRunMode(context))
 
     @Deprecated("必须显式选择运行模式或 normalProjectDir", level = DeprecationLevel.ERROR)
     fun projectDir(context: Context): File = normalProjectDir(context)
 
     fun projectDir(context: Context, mode: RunMode): File {
-        val base = if (mode != RunMode.Normal) rootBaseDir(context) else normalBaseDir(context)
+        val base = baseDir(context, mode)
         return File(base, "nodejs-project")
     }
 
@@ -106,7 +114,7 @@ object RuntimePaths {
         val custom = readCustomBaseDir(context)
         val normal = normalBaseDir(context)
         val root = rootBaseDir(context)
-        val current = if (mode != RunMode.Normal) root else normal
+        val current = baseDir(context, mode)
         return WorkDirInfo(
             runMode = mode,
             currentBaseDir = current,
@@ -124,7 +132,7 @@ object RuntimePaths {
         switchMode: WorkDirSwitchMode = WorkDirSwitchMode.SwitchOnly
     ): ApplyResult {
         if (currentRunMode(context) != RunMode.Normal) {
-            return ApplyResult(false, "高权限模式工作目录固定在 ${rootBaseDir(context).absolutePath}")
+            return ApplyResult(false, "当前模式工作目录固定在 ${currentBaseDir(context).absolutePath}")
         }
 
         val oldCustom = readCustomBasePath(context)

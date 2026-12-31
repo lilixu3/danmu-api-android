@@ -114,6 +114,7 @@ internal class RuntimeProcessProbe(private val context: Context) {
     private fun isRuntimeStopped(mode: RunMode, oldPort: Int): Boolean {
         return when (mode) {
             RunMode.Normal -> isNormalRuntimeStopped(oldPort)
+            RunMode.Shizuku -> !isPortOpen(oldPort)
             RunMode.Root -> !RootRuntimeController.isRunning(context, oldPort)
         }
     }
@@ -148,6 +149,7 @@ internal class RuntimeProcessProbe(private val context: Context) {
     fun isRuntimePortActive(state: RuntimeState): Boolean {
         return when (state.runMode) {
             RunMode.Normal -> isPortOpen(state.port)
+            RunMode.Shizuku -> shizukuPid(state.port) != null
             RunMode.Root -> RootRuntimeController.isRunning(context, state.port)
         }
     }
@@ -158,6 +160,14 @@ internal class RuntimeProcessProbe(private val context: Context) {
 
     fun isRuntimeOwnedByApp(port: Int, mode: RunMode): Boolean {
         return isRuntimeOwnershipOwned(readRuntimeOwnership(port, mode))
+    }
+
+    fun shizukuPid(port: Int): Int? {
+        val body = readRuntimeHealthBody(port) ?: return null
+        return ownedShizukuPid(
+            body, RuntimeIdentityStore.ensureInstanceId(context),
+            RuntimePaths.projectDir(context, RunMode.Shizuku).absolutePath
+        )
     }
 
     fun readRuntimeOwnership(port: Int, mode: RunMode): RuntimeOwnership {
@@ -179,6 +189,7 @@ internal class RuntimeProcessProbe(private val context: Context) {
             connection = (URL(RuntimeApiUrls.local(port, path = "__health")).openConnection() as HttpURLConnection).apply {
                 connectTimeout = HEALTH_CONNECT_TIMEOUT_MS
                 readTimeout = HEALTH_READ_TIMEOUT_MS
+                instanceFollowRedirects = false
                 requestMethod = "GET"
             }
             if (connection.responseCode !in 200..299) return null

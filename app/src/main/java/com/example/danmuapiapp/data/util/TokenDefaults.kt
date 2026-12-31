@@ -35,7 +35,7 @@ object TokenDefaults {
     }
 
     fun resolveCoreDefaultToken(context: Context): String {
-        if (RuntimeModePrefs.get(context) == RunMode.Normal) {
+        if (RuntimeModePrefs.get(context) != RunMode.Root) {
             val fromCoreConfig = RuntimeTokenNormalizer.normalizeInput(runCatching {
                 EnvVarConfigLoader.loadDefaultValue(context, TOKEN_ENV_KEY).orEmpty().trim()
             }.getOrNull())

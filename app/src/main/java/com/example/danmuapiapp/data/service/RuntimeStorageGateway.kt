@@ -15,7 +15,7 @@ data class RuntimeDirectoryStatus(val exists: Boolean, val readable: Boolean, va
 class RuntimeStorageGateway @Inject constructor(@ApplicationContext private val context: Context) {
     fun isFile(target: RuntimeDataContext, relativePath: String): Boolean {
         val file = resolve(target, relativePath)
-        if (target.mode == RunMode.Normal) return file.isFile
+        if (target.mode != RunMode.Root) return file.isFile
         val result = RootShell.exec("[ -e ${shellQuote(file.absolutePath)} ] || exit 44\n[ -f ${shellQuote(file.absolutePath)} ]", 6000L)
         if (result.exitCode == 44) return false
         check(result.ok) { "无法检查 Root 运行目录中的文件" }
@@ -29,7 +29,7 @@ class RuntimeStorageGateway @Inject constructor(@ApplicationContext private val 
     fun readText(target: RuntimeDataContext, relativePath: String, limit: Int = 128 * 1024): String? {
         require(limit in 1..128 * 1024)
         val file = resolve(target, relativePath)
-        if (target.mode == RunMode.Normal) {
+        if (target.mode != RunMode.Root) {
             if (!file.exists()) return null
             check(file.isFile && file.canRead()) { "无法读取当前运行目录中的文件" }
             file.inputStream().use { input ->
@@ -62,7 +62,7 @@ class RuntimeStorageGateway @Inject constructor(@ApplicationContext private val 
             } else if (file.exists() && !file.delete()) throw IOException("无法删除运行目录中的文件")
             return
         }
-        if (target.mode == RunMode.Normal) {
+        if (target.mode != RunMode.Root) {
             val parent = file.parentFile ?: throw IOException("运行目录无效")
             check(parent.isDirectory || parent.mkdirs()) { "无法创建运行目录" }
             val temporary = File.createTempFile(".runtime-write-", ".tmp", parent)
@@ -85,7 +85,7 @@ class RuntimeStorageGateway @Inject constructor(@ApplicationContext private val 
 
     fun directoryStatus(target: RuntimeDataContext): RuntimeDirectoryStatus {
         val directory = target.projectDir
-        if (target.mode == RunMode.Normal) return RuntimeDirectoryStatus(directory.isDirectory,
+        if (target.mode != RunMode.Root) return RuntimeDirectoryStatus(directory.isDirectory,
             directory.canRead(), directory.canWrite(), (directory.parentFile?.usableSpace ?: 0L) / (1024 * 1024))
         val script = "DIR=${shellQuote(directory.absolutePath)}\n" +
             "[ -d \"\$DIR\" ] || exit 44\n" +

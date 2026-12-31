@@ -31,6 +31,9 @@ import com.example.danmuapiapp.data.tunnel.TunnelSupervisor
 import com.example.danmuapiapp.domain.model.ErrorHandler
 import com.example.danmuapiapp.domain.model.NormalNotificationBehavior
 import kotlinx.coroutines.*
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Handler
@@ -91,6 +94,7 @@ class NodeService : Service() {
         fun start(context: Context, userInitiated: Boolean = true): Boolean {
             // 在调用进程先写入期望状态，避免跨进程启动/停止竞态。
             val appContext = context.applicationContext
+            if (NodeKeepAlivePrefs.usesIndependentRuntime(appContext)) return false
             NodeKeepAlivePrefs.setDesiredRunning(appContext, true)
             if (userInitiated) {
                 NormalNotificationBehaviorPrefs.clearManuallyHidden(appContext)
@@ -103,7 +107,7 @@ class NodeService : Service() {
         /** Recovery must never overwrite a manual stop which raced with a heartbeat. */
         fun requestRecoveryStart(context: Context): Boolean {
             val appContext = context.applicationContext
-            if (!NodeKeepAlivePrefs.isDesiredRunning(appContext) || NodeKeepAlivePrefs.isRootMode(appContext)) {
+            if (!NodeKeepAlivePrefs.isDesiredRunning(appContext) || NodeKeepAlivePrefs.usesIndependentRuntime(appContext)) {
                 return false
             }
             return dispatchStart(appContext, userInitiated = false)
@@ -145,7 +149,7 @@ class NodeService : Service() {
 
         fun ensureForegroundNotification(context: Context, force: Boolean = false): Boolean {
             val appContext = context.applicationContext
-            if (!NodeKeepAlivePrefs.isDesiredRunning(appContext)) return false
+            if (NodeKeepAlivePrefs.usesIndependentRuntime(appContext) || !NodeKeepAlivePrefs.isDesiredRunning(appContext)) return false
             if (force) {
                 NormalNotificationBehaviorPrefs.clearManuallyHidden(appContext)
             } else if (NormalNotificationBehaviorPrefs.shouldSuppressNotification(appContext)) {
@@ -174,7 +178,7 @@ class NodeService : Service() {
 
         fun refreshForegroundNotification(context: Context): Boolean {
             val appContext = context.applicationContext
-            if (!NodeKeepAlivePrefs.isDesiredRunning(appContext)) return false
+            if (NodeKeepAlivePrefs.usesIndependentRuntime(appContext) || !NodeKeepAlivePrefs.isDesiredRunning(appContext)) return false
             val intent = Intent(appContext, NodeService::class.java).apply {
                 action = ACTION_REFRESH_NOTIFICATION
             }
@@ -235,6 +239,8 @@ class NodeService : Service() {
             val previous = lastUnexpectedForegroundReattachAtMs.getAndSet(now)
             return previous <= 0L || now - previous >= UNEXPECTED_FOREGROUND_REATTACH_MIN_INTERVAL_MS
         }
+
+        internal val probeAction get() = "$actionPrefix.PROBE_NODE"
 
         fun isProcessRunning(context: Context): Boolean {
             return findProcessPid(context) != null
@@ -312,7 +318,7 @@ class NodeService : Service() {
             )
         }
 
-        private fun readProcessStartedElapsedMs(pid: Int): Long? {
+        internal fun readProcessStartedElapsedMs(pid: Int): Long? {
             return runCatching {
                 val stat = java.io.File("/proc/$pid/stat").readText()
                 val clockTicksPerSecond = runCatching {
@@ -345,7 +351,7 @@ class NodeService : Service() {
                 (port !in 1..65535 || !isPortReachable(port))
         }
 
-        private fun waitForProcessStop(context: Context, port: Int, timeoutMs: Long): Boolean {
+        internal fun waitForProcessStop(context: Context, port: Int, timeoutMs: Long): Boolean {
             val deadline = SystemClock.elapsedRealtime() + timeoutMs.coerceAtLeast(0L)
             while (SystemClock.elapsedRealtime() < deadline) {
                 if (!isProcessRunning(context) && (port !in 1..65535 || !isPortReachable(port))) {
@@ -396,6 +402,15 @@ class NodeService : Service() {
     private var notificationNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var notificationEndpointRefreshJob: Job? = null
 
+    private val monitor by lazy { NodeRuntimeMonitor(applicationContext, scope, ::readPortFromEnvFile) }
+    private var networkChangeJob: Job? = null
+    private val probeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (serviceStopRequested) return
+            if (intent.action == probeAction) monitor.checkNow()
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -404,6 +419,10 @@ class NodeService : Service() {
         runtime.attach(runtimeHost)
         runtime.logLifecycle("Service 创建 host=${System.identityHashCode(this)}")
         createNotificationChannel()
+        ContextCompat.registerReceiver(
+            this, probeReceiver, IntentFilter(probeAction),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         syncEndpointInfoNetworkMonitor()
     }
 
@@ -496,7 +515,7 @@ class NodeService : Service() {
         }
 
         // 用户的停止指令优先于之前已排队的自动启动，不根据端口/健康探测做决定。
-        if (!NodeKeepAlivePrefs.isDesiredRunning(this)) {
+        if (!NodeKeepAlivePrefs.isDesiredRunning(this) || NodeKeepAlivePrefs.usesIndependentRuntime(this)) {
             serviceStopRequested = true
             if (tryEnterForeground("服务已停止", startId)) stopForegroundAndSelf(startId)
             return START_NOT_STICKY
@@ -643,7 +662,7 @@ class NodeService : Service() {
         val serviceRunning = runtime.shouldHoldWakeLock()
         val shouldHold = NodeKeepAlivePrefs.shouldHoldRuntimeWakeLock(
             isCompatModeDevice = DeviceCompatMode.isCompatModeDevice(applicationContext),
-            isRootMode = NodeKeepAlivePrefs.isRootMode(applicationContext),
+            isRootMode = NodeKeepAlivePrefs.usesIndependentRuntime(applicationContext),
             serviceRunning = serviceRunning && !serviceStopRequested &&
                 NodeKeepAlivePrefs.isDesiredRunning(applicationContext)
         )
@@ -860,11 +879,8 @@ class NodeService : Service() {
      * 300ms 防抖只用于合并 Wi-Fi/移动网络切换时连续到达的多个系统回调。
      */
     private fun syncEndpointInfoNetworkMonitor() {
-        if (NotificationDisplayPrefs.isEndpointInfoEnabled(applicationContext)) {
-            startEndpointInfoNetworkMonitor()
-        } else {
-            stopEndpointInfoNetworkMonitor()
-        }
+        // 出口切换也依赖默认网络回调，与通知是否展示接口地址无关。
+        startEndpointInfoNetworkMonitor()
     }
 
     private fun startEndpointInfoNetworkMonitor() {
@@ -873,11 +889,20 @@ class NodeService : Service() {
             getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
 
         val callback = object : ConnectivityManager.NetworkCallback() {
+            private var lastNetwork: Network? = null
+            private var lastRoutes: String? = null
+            private var disconnected = false
+
             override fun onAvailable(network: Network) {
+                if (disconnected || (lastNetwork != null && lastNetwork != network)) scheduleNetworkChange()
+                disconnected = false
+                lastNetwork = network
+                lastRoutes = null
                 scheduleEndpointInfoRefresh()
             }
 
             override fun onLost(network: Network) {
+                if (lastNetwork == network) disconnected = true
                 scheduleEndpointInfoRefresh()
             }
 
@@ -892,6 +917,9 @@ class NodeService : Service() {
                 network: Network,
                 linkProperties: LinkProperties
             ) {
+                val routes = "${linkProperties.interfaceName}|${linkProperties.dnsServers}|${linkProperties.linkAddresses}"
+                if (lastRoutes != null && routes != lastRoutes) scheduleNetworkChange()
+                lastRoutes = routes
                 scheduleEndpointInfoRefresh()
             }
         }
@@ -929,7 +957,22 @@ class NodeService : Service() {
         runCatching { connectivityManager.unregisterNetworkCallback(callback) }
     }
 
+    private fun scheduleNetworkChange() {
+        networkChangeJob?.cancel()
+        networkChangeJob = scope.launch {
+            delay(3_000L)
+            if (serviceStopRequested || !NodeKeepAlivePrefs.isDesiredRunning(applicationContext)) return@launch
+            // 复用现有配置目录的 fs.watch，不开放可被局域网调用的管理接口。
+            runCatching {
+                val dir = AppOutboundSettingsStore.configFile(applicationContext).parentFile
+                File(dir, "network.changed").writeText(SystemClock.elapsedRealtime().toString())
+            }.onFailure { AppDiagnosticLogger.w(applicationContext, TAG, "通知网络切换失败", it) }
+            monitor.checkNow()
+        }
+    }
+
     private fun scheduleEndpointInfoRefresh() {
+        if (!NotificationDisplayPrefs.isEndpointInfoEnabled(applicationContext)) return
         notificationEndpointRefreshJob?.cancel()
         notificationEndpointRefreshJob = scope.launch {
             delay(NOTIFICATION_ENDPOINT_REFRESH_DEBOUNCE_MS)
@@ -1006,7 +1049,7 @@ class NodeService : Service() {
         // 此时 :node 进程虽存在，Node 却完全没启动。只补齐这一次缺失的启动投递，
         // 不巡检、不停止旧实例；已有运行时仍由 Controller 的幂等启动路径保留。
         val result = taskRemovalStartRecovery.onTaskRemoved(
-            normalMode = !NodeKeepAlivePrefs.isRootMode(applicationContext),
+            normalMode = !NodeKeepAlivePrefs.usesIndependentRuntime(applicationContext),
             desiredRunning = NodeKeepAlivePrefs.isDesiredRunning(applicationContext),
             stopRequested = serviceStopRequested,
             enterForeground = {
@@ -1031,6 +1074,7 @@ class NodeService : Service() {
                 "hostStopRequested=$serviceStopRequested desiredRunning=$desiredRunning"
         )
         // Service 销毁不代表 JNI 已退出。解绑宿主即可，保留控制器、线程及启动/停止任务。
+        unregisterReceiver(probeReceiver)
         runtime.detach(runtimeHost)
         val retirementTicket = if (!unexpected) runtime.stoppedProcessRetirementTicket() else null
         closeTunnelCommands {

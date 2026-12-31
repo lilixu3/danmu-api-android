@@ -9,7 +9,7 @@ internal enum class CorePresenceSource {
 
 internal fun corePresenceSourceFor(mode: RunMode): CorePresenceSource {
     return when (mode) {
-        RunMode.Normal -> CorePresenceSource.NormalDir
+        RunMode.Normal, RunMode.Shizuku -> CorePresenceSource.NormalDir
         RunMode.Root -> CorePresenceSource.RootDir
     }
 }

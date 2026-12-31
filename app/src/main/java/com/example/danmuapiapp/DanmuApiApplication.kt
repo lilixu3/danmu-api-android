@@ -35,6 +35,7 @@ class DanmuApiApplication : Application() {
         // Publish port/token as soon as libxposed binds, independent of the settings UI.
         VideoShellInjectionConfigPublisher.start(this)
         if (currentProcess == packageName) {
+            com.example.danmuapiapp.data.service.ShizukuAccess.initialize()
             VideoShellXposedServiceRegistry.addListener { VideoShellInjectionConfigPublisher.publishOverlayAsync(this) }
         }
 

@@ -191,9 +191,9 @@ internal fun HomeRunModePickerDialogHost(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(mode.label, style = MaterialTheme.typography.bodyLarge)
-                                if (mode.requiresRoot) {
+                                if (mode != RunMode.Normal) {
                                     Text(
-                                        "需要 Root 权限",
+                                        if (mode.requiresRoot) "需要 Root 权限" else "需 Shizuku 授权，核心将以 Shizuku 权限独立运行",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (selected) {
                                             MaterialTheme.colorScheme.onPrimaryContainer

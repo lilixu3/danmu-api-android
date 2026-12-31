@@ -91,7 +91,7 @@ class KeepAliveAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (NodeKeepAlivePrefs.isRootMode(this)) {
+        if (NodeKeepAlivePrefs.usesIndependentRuntime(this)) {
             refreshHeartbeatSchedule()
             return
         }
@@ -127,7 +127,7 @@ class KeepAliveAccessibilityService : AccessibilityService() {
     private fun tickOnce() {
         if (destroyed) return
         try {
-            if (NodeKeepAlivePrefs.isRootMode(this)) {
+            if (NodeKeepAlivePrefs.usesIndependentRuntime(this)) {
                 disableSelfAndCleanup()
                 return
             }

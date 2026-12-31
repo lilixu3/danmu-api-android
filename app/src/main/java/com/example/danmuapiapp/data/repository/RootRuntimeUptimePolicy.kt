@@ -30,7 +30,7 @@ internal fun shouldClearStartedAtOnError(
     rootProbablyRunning: Boolean
 ): Boolean {
     return when (runMode) {
-        RunMode.Normal -> !portOpen
+        RunMode.Normal, RunMode.Shizuku -> !portOpen
         RunMode.Root -> !portOpen && !rootProbablyRunning
     }
 }
@@ -60,7 +60,7 @@ internal fun selectRuntimeStartedAtAnchor(
     if (!forceNew && current > 0L) return current
 
     return when (mode) {
-        RunMode.Normal -> {
+        RunMode.Normal, RunMode.Shizuku -> {
             if (!forceNew) normalHealthStartedAt else null
         }
         RunMode.Root -> {

@@ -7,6 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeReconcilePolicyTest {
+    @Test
+    fun shizukuNeverUsesNormalServiceReconciliation() {
+        ServiceStatus.entries.forEach { status ->
+            assertFalse(shouldRunPeriodicNormalStateReconcile(RunMode.Shizuku, status))
+        }
+    }
+
 
     @Test
     fun `应用后台时应暂停周期状态校准`() {

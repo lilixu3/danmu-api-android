@@ -46,7 +46,7 @@ internal fun RunModeStepContent(
     onConfirm: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
     ) {
         SetupChoiceCard(
@@ -77,6 +77,20 @@ internal fun RunModeStepContent(
             onClick = { onSelectMode(RunMode.Root) }
         )
 
+        SetupChoiceCard(
+            icon = Icons.Rounded.BatterySaver,
+            accent = MaterialTheme.colorScheme.secondary,
+            title = "Shizuku 模式",
+            summary = "授权后服务独立运行，划掉应用仍可继续。核心将获得 Shizuku 权限，请只使用可信核心。",
+            badge = when {
+                selectedMode == RunMode.Shizuku -> "已选中"
+                currentMode == RunMode.Shizuku -> "当前"
+                else -> "需授权"
+            },
+            selected = selectedMode == RunMode.Shizuku,
+            onClick = { onSelectMode(RunMode.Shizuku) }
+        )
+
         SettingsHintCard(
             text = if (selectedMode == RunMode.Root && currentMode != RunMode.Root) {
                 "点击下方后会弹出系统 Root 授权，允许后才会真正切换到 Root 模式。"
@@ -85,14 +99,14 @@ internal fun RunModeStepContent(
             }
         )
 
-        Spacer(modifier = Modifier.weight(1f))
 
         GradientButton(
             text = when {
                 isRunModeSwitching && selectedMode == RunMode.Root -> "正在申请 Root..."
                 isRunModeSwitching -> "正在切换..."
                 selectedMode == currentMode && selectedMode == RunMode.Root -> "继续使用 Root 模式"
-                selectedMode == currentMode -> "继续使用普通模式"
+                selectedMode == currentMode -> "继续使用${selectedMode.label}模式"
+                selectedMode == RunMode.Shizuku -> "申请 Shizuku 授权并切换"
                 selectedMode == RunMode.Root -> "申请 Root 并切换"
                 else -> "切换到普通模式"
             },

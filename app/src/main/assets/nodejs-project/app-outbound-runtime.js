@@ -86,6 +86,16 @@ function createAppOutboundRuntime({ configPath = process.env.DANMU_APP_OUTBOUND_
       publish({status:'failed',reason:error.code?`网络组件不可用 (${error.code})`:error.message,endpoint:'',token:''});
     }
   }
+  let networkTimer;
+  function onNetworkChange() {
+    if (stopped) return;
+    if (!backend) {
+      if (state.status === 'failed') return apply();
+      return;
+    }
+    backend.networkChanged?.();
+    log('[app-outbound] 网络已切换，已刷新增强直连 DNS 与连接池');
+  }
   function refresh() {queued=queued.then(apply,apply);return queued;}
   return {
     snapshot:()=>state,
@@ -95,6 +105,14 @@ function createAppOutboundRuntime({ configPath = process.env.DANMU_APP_OUTBOUND_
         try {
           fs.mkdirSync(path.dirname(configPath),{recursive:true});
           watcher=fs.watch(path.dirname(configPath),{persistent:false},(_event,name)=>{
+            if (String(name)==='network.changed') {
+              clearTimeout(networkTimer);
+              networkTimer=setTimeout(()=>{
+                queued=queued.then(onNetworkChange,onNetworkChange).catch(()=>log('[app-outbound] 网络刷新失败'));
+              },150);
+              networkTimer.unref?.();
+              return;
+            }
             if (name && String(name)!==path.basename(configPath)) return;
             clearTimeout(debounce);debounce=setTimeout(()=>refresh(),150);debounce.unref?.();
           });
@@ -103,7 +121,7 @@ function createAppOutboundRuntime({ configPath = process.env.DANMU_APP_OUTBOUND_
     },
     refresh,
     async stop() {
-      stopped=true;watcher?.close();clearTimeout(debounce);clearInterval(heartbeat);
+      stopped=true;watcher?.close();clearTimeout(networkTimer);clearTimeout(debounce);clearInterval(heartbeat);
       await queued;await stopBackend();bridge.stop();publish({status:'off',reason:'',endpoint:'',token:''});
     },
   };

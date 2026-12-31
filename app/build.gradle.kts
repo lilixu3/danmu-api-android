@@ -172,6 +172,8 @@ kotlin {
 }
 
 dependencies {
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     // WS8 模块骨架：先固定模块依赖方向，代码迁移按模块逐步进行。
     implementation(project(":core:model"))
     implementation(project(":core:common"))

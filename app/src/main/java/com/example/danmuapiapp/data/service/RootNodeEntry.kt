@@ -6,7 +6,7 @@ import com.example.danmuapiapp.NodeBridge
 import java.io.File
 
 /**
- * Root 模式入口：由 app_process 直接拉起。
+ * 独立 Node 入口，由 Root 或 Shizuku 通过 app_process 启动。
  */
 object RootNodeEntry {
 
@@ -29,6 +29,12 @@ object RootNodeEntry {
         val startedAtFiles = listOfNotNull(parsed[ARG_STARTED_AT_FILE]?.takeIf { it.isNotBlank() }?.let(::File),
             runtimeRoot?.resolve("root_node_started_at_ms")).distinctBy { it.absolutePath }
         val processPid = Process.myPid()
+        if ("--supervised" in args) {
+            // 仅 Shizuku 子进程跟随父进程退出。注册后再次校验，覆盖父进程刚好退出的竞态。
+            val parent = System.getenv("DANMU_SUPERVISOR_PID")?.toIntOrNull() ?: return
+            android.system.Os.prctl(1 /* PR_SET_PDEATHSIG */, 9L /* SIGKILL */, 0L, 0L, 0L)
+            if (android.system.Os.getppid() != parent) return
+        }
         val startedAt = System.currentTimeMillis()
         pidFiles.forEach { file -> runCatching { writePidFile(file.absolutePath) } }
         startedAtFiles.forEach { file -> runCatching { writeStartedAtFile(file.absolutePath, startedAt) } }

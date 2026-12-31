@@ -186,7 +186,7 @@ ${buildServiceScript(context)}DANMUAPI_SERVICE_EOF
             return OpResult(false, "未获得 Root 权限")
         }
         val value = when (mode) {
-            RunMode.Normal -> "normal"
+            RunMode.Normal, RunMode.Shizuku -> "normal"
             RunMode.Root -> "root"
         }
         val cmd = """

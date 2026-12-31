@@ -80,6 +80,7 @@ internal class RuntimeHotReloadController(
         }
 
         when (state.runMode) {
+            RunMode.Shizuku -> stop()
             RunMode.Normal -> {
                 if (!hotReloadEnabled()) {
                     stopNormalWorkDirWatcher()
@@ -243,7 +244,7 @@ internal class RuntimeHotReloadController(
         if (now - lastHotReloadAtMs < HOT_RELOAD_MIN_INTERVAL_MS) return
         val snapshot = state.value
         if (snapshot.status != ServiceStatus.Running) return
-        if (snapshot.runMode == RunMode.Normal && !hotReloadEnabled()) return
+        if (snapshot.runMode != RunMode.Root && !hotReloadEnabled()) return
 
         pendingHotReloadReason = reason
         hotReloadJob?.cancel()
@@ -263,7 +264,7 @@ internal class RuntimeHotReloadController(
                 hotReloadSuppressUntilMs = nowLocked + HOT_RELOAD_SUPPRESS_WINDOW_MS
 
                 log(LogLevel.Info, "$trigger，正在热更新服务")
-                if (snapshot.runMode != RunMode.Normal) {
+                if (snapshot.runMode == RunMode.Root) {
                     // Root 模式直接基于 Root 工作目录重启，不再用普通目录覆盖 Root 目录。
                 }
                 restartRuntime()

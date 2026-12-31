@@ -60,7 +60,7 @@ class EnvConfigRepositoryImpl @Inject constructor(
     private val reloadTicket = AtomicLong(0L)
 
     init {
-        if (currentRunMode() == RunMode.Normal) {
+        if (currentRunMode() != RunMode.Root) {
             reload()
         } else {
             _isCatalogLoading.value = false
@@ -188,7 +188,7 @@ class EnvConfigRepositoryImpl @Inject constructor(
 
     private fun envFile(): File {
         val mode = currentRunMode()
-        if (mode == RunMode.Normal) {
+        if (mode != RunMode.Root) {
             runCatching { NodeProjectManager.ensureProjectExtracted(context) }
         }
         return File(NodeProjectManager.projectDir(context, mode), "config/.env")
@@ -199,7 +199,7 @@ class EnvConfigRepositoryImpl @Inject constructor(
     }
 
     private fun readEnvText(file: File): Result<String> {
-        return if (currentRunMode() != RunMode.Normal) {
+        return if (currentRunMode() == RunMode.Root) {
             runCatching {
                 rootReadText(file.absolutePath)
                     ?: throw IllegalStateException("Root 读取 .env 失败：${file.absolutePath}")
@@ -210,7 +210,7 @@ class EnvConfigRepositoryImpl @Inject constructor(
     }
 
     private fun writeEnvText(file: File, text: String): Result<Unit> {
-        return if (currentRunMode() != RunMode.Normal) {
+        return if (currentRunMode() == RunMode.Root) {
             runCatching {
                 if (!rootWriteText(file.absolutePath, text)) {
                     throw IllegalStateException("Root 写入失败")

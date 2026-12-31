@@ -8,14 +8,14 @@ import org.junit.Test
 
 class NodeKeepAlivePrefsTest {
     @Test
-    fun `system heartbeat only runs for an explicitly enabled desired normal runtime`() {
-        for (root in listOf(false, true)) for (keepAlive in listOf(false, true))
+    fun `system heartbeat only runs for an explicitly enabled app runtime without accessibility`() {
+        for (root in listOf(false, true))
             for (desired in listOf(false, true)) for (heartbeat in listOf(false, true))
                 for (mode in com.example.danmuapiapp.domain.model.KeepAliveHeartbeatMode.entries) {
-                    val expected = !root && keepAlive && desired && heartbeat &&
+                    val expected = !root && desired && heartbeat &&
                         mode == com.example.danmuapiapp.domain.model.KeepAliveHeartbeatMode.System
                     assertEquals(expected, NodeKeepAlivePrefs.shouldScheduleSystemHeartbeat(
-                        root, keepAlive, desired, heartbeat, mode))
+                        root, desired, heartbeat, mode))
                 }
     }
 

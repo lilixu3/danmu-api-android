@@ -170,7 +170,7 @@ fun WorkDirScreen(
                     SettingsDivider()
                     SettingsValueItem(
                         title = "固定路径",
-                        value = workDirInfo.rootBaseDir.absolutePath,
+                        value = workDirInfo.currentBaseDir.absolutePath,
                         icon = Icons.Rounded.Lock
                     )
                 } else {

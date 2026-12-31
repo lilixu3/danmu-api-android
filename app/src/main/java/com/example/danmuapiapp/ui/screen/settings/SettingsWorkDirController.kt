@@ -251,7 +251,11 @@ internal class SettingsWorkDirController(
         val normalBase = defaultBase
         return RuntimePaths.WorkDirInfo(
             runMode = runMode,
-            currentBaseDir = if (runMode != RunMode.Normal) rootBase else normalBase,
+            currentBaseDir = when (runMode) {
+                RunMode.Root -> rootBase
+                RunMode.Normal -> normalBase
+                RunMode.Shizuku -> RuntimePaths.shizukuBaseDir(context)
+            },
             normalBaseDir = normalBase,
             defaultBaseDir = defaultBase,
             customBaseDir = null,

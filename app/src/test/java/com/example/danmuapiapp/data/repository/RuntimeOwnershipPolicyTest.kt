@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeOwnershipPolicyTest {
+    @Test
+    fun shizukuRequiresBothHomeAndInstallIdentity() {
+        val body = """{"ok":true,"resolvedHome":"/shizuku","runtimeIdentity":"same-app","pid":97}"""
+        assertEquals(97, ownedShizukuPid(body, "same-app", "/shizuku"))
+        assertEquals(null, ownedShizukuPid(body, "same-app", "/normal"))
+        assertEquals(null, ownedShizukuPid(body, "other-app", "/shizuku"))
+        assertEquals(null, ownedShizukuPid("{}", "same-app", "/shizuku"))
+        assertEquals(null, ownedShizukuPid("bad-json", "same-app", "/shizuku"))
+    }
+
 
     @Test
     fun `新版 health 返回匹配 identity 时应判定为精确归属`() {

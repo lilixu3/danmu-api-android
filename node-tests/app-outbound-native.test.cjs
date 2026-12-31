@@ -242,3 +242,21 @@ for(const sync of [true,false])test(`H3 sends one request and reuses the session
  assert.equal(body,'reply');assert.equal(ended,true);assert.equal(requests,1);
  assert.equal(connection.alive(),true);assert.equal(fixture.endpoints[0].closeCalls,0);connection.close();
 });
+
+test('network change drains active responses before closing the old transport',async()=>{
+ let release, closed=0;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const transport={close(){closed++;},async request(target,method,headers,body,signal,res){
+  res.writeHead(200);res.write('begin');await gate;res.end('end');
+ }};
+ const backend=await startNativeOutbound(config,{transport});
+ try {
+  const headers={'X-Danmu-Outbound-Token':backend.token,'X-Danmu-Outbound-Timeout':'3000','X-Danmu-Outbound-Target':'https://api.tmdb.org/'};
+  const response=await fetch(backend.endpoint+'/proxy',{headers});
+  backend.networkChanged();
+  assert.equal(closed,0);
+  release();
+  assert.equal(await response.text(),'beginend');
+  assert.equal(closed,1);
+ }finally{release();await backend.close();}
+});

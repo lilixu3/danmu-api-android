@@ -12,6 +12,9 @@ import com.example.danmuapiapp.data.service.RootShell
 import com.example.danmuapiapp.data.service.RuntimeDependencyHealthChecker
 import com.example.danmuapiapp.data.service.RuntimeModePrefs
 import com.example.danmuapiapp.data.service.RuntimePaths
+import com.example.danmuapiapp.data.service.ShizukuAccess
+import com.example.danmuapiapp.data.service.ShizukuRuntime
+import com.example.danmuapiapp.data.service.SystemHeartbeatScheduler
 import com.example.danmuapiapp.domain.model.ApiVariant
 import com.example.danmuapiapp.domain.model.CoreDependencyRepairOrigin
 import com.example.danmuapiapp.domain.model.ErrorHandler
@@ -114,20 +117,21 @@ internal class RuntimeLifecycleController(
 
         when (snapshot.runMode) {
             RunMode.Normal -> startNormalService(snapshot)
+            RunMode.Shizuku -> startShizukuService(snapshot)
             RunMode.Root -> startRootService(snapshot)
         }
     }
 
     private fun startNormalService(snapshot: RuntimeState) {
         if (snapshot.port in 1..1023) {
-            val reason = "普通模式无法监听 1-1023 端口，请切换 Root 模式或改用 1024+ 端口"
+            val reason = "${snapshot.runMode.label}模式无法监听 1-1023 端口，请切换 Root 模式或改用 1024+ 端口"
             status.markError(reason)
             log(LogLevel.Error, reason)
             return
         }
         val portOpenBeforeStart = probe.isPortOpen(snapshot.port)
         val ownershipBeforeStart = if (portOpenBeforeStart) {
-            probe.readRuntimeOwnership(snapshot.port, RunMode.Normal)
+            probe.readRuntimeOwnership(snapshot.port, snapshot.runMode)
         } else {
             RuntimeOwnership.Unknown
         }
@@ -245,6 +249,47 @@ internal class RuntimeLifecycleController(
         }
     }
 
+    private suspend fun startShizukuService(snapshot: RuntimeState) {
+        if (probe.isPortOpen(snapshot.port)) {
+            val pid = probe.shizukuPid(snapshot.port)
+            if (pid != null) status.markRunning(pid)
+            else status.markError("端口已被占用或服务暂时无响应")
+            return
+        }
+        ShizukuAccess.authorize()?.let {
+            status.markError(it)
+            log(LogLevel.Warn, it)
+            return
+        }
+        if (snapshot.port !in 1024..65535) {
+            status.markError("Shizuku 模式请使用 1024 至 65535 端口")
+            return
+        }
+        status.armCandidateObservation(snapshot.variant, snapshot.runMode)
+        try {
+            val remote = ShizukuRuntime.start(context, snapshot)
+            val deadline = android.os.SystemClock.elapsedRealtime() + 30_000L
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                check(remote.isBinderAlive) { "进程已退出，请检查核心、依赖和存储权限" }
+                val pid = probe.shizukuPid(snapshot.port)
+                if (pid != null) {
+                    status.markRunning(pid = pid, forceNewStart = true)
+                    log(LogLevel.Info, "Shizuku 独立服务已就绪，PID=$pid")
+                    return
+                }
+                delay(250)
+            }
+            error("等待独立服务就绪超时")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            runCatching { ShizukuRuntime.stop(context) }
+            val message = "Shizuku 启动失败，${e.message ?: e.javaClass.simpleName}"
+            status.markError(message)
+            log(LogLevel.Error, message)
+        }
+    }
+
     private suspend fun startRootService(snapshot: RuntimeState) {
         val recovered = RootRuntimeController.recoverRuntime(context, snapshot.port)
         if (recovered != null) {
@@ -301,6 +346,22 @@ internal class RuntimeLifecycleController(
         status.cancelUptimeCounter()
 
         when (snapshot.runMode) {
+            RunMode.Shizuku -> {
+                try {
+                    ShizukuRuntime.stop(context)
+                    check(probe.waitForRuntimeStopped(snapshot.runMode, snapshot.port, NORMAL_STOP_TIMEOUT_MS)) {
+                        "等待独立服务退出超时"
+                    }
+                    status.markStopped()
+                    log(LogLevel.Info, "Shizuku 独立服务已停止")
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    val detail = "Shizuku 停止失败，${e.message ?: "请检查授权"}"
+                    status.markError(detail)
+                    log(LogLevel.Error, detail)
+                }
+            }
             RunMode.Normal -> {
                 val restarting = normalStart.pendingRestart
                 val stopResult = runCatching {
@@ -411,6 +472,12 @@ internal class RuntimeLifecycleController(
         }
 
         when (snapshot.runMode) {
+            RunMode.Shizuku -> {
+                stopServiceLocked()
+                if (state.value.status == ServiceStatus.Stopped) {
+                    startServiceLocked(dependenciesAlreadyChecked = true)
+                }
+            }
             RunMode.Normal -> {
                 normalStart.pendingRestart = true
                 try {
@@ -572,10 +639,15 @@ internal class RuntimeLifecycleController(
     }
 
     suspend fun switchRunMode(mode: RunMode) {
-        status.cancelCandidateObservation()
         val current = state.value
         if (current.runMode == mode) return
 
+        if (mode == RunMode.Shizuku && !ShizukuAccess.granted()) {
+            log(LogLevel.Warn, "未获 Shizuku 授权，已保留原模式")
+            return
+        }
+
+        status.cancelCandidateObservation()
         if (mode.requiresRoot) {
             val rootCheck = RootShell.exec("id", timeoutMs = 3500L)
             if (!rootCheck.ok) {
@@ -598,12 +670,20 @@ internal class RuntimeLifecycleController(
         )
         try {
             val shouldResume = current.status == ServiceStatus.Running ||
-                current.status == ServiceStatus.Starting
+                current.status == ServiceStatus.Starting ||
+                (current.runMode == RunMode.Shizuku && probe.shizukuPid(current.port) != null)
 
             if (shouldResume) {
                 status.updateTransition(transitionId, "正在安全停止${current.runMode.label}模式服务…")
+                if (current.runMode == RunMode.Shizuku && current.status == ServiceStatus.Stopped) {
+                    status.markRunning(pid = probe.shizukuPid(current.port))
+                }
                 stopServiceLocked()
-                probe.waitForPort(current.port, wantOpen = false, timeoutMs = MODE_SWITCH_STOP_TIMEOUT_MS)
+                if (state.value.status == ServiceStatus.Error ||
+                    !probe.waitForRestartStopCompletion(current.runMode, current.port, MODE_SWITCH_STOP_TIMEOUT_MS)) {
+                    status.markError("原服务未停止，已保留原模式")
+                    return
+                }
             }
 
             status.updateTransition(transitionId, "正在同步运行数据并切换到${mode.label}模式…")
@@ -623,8 +703,20 @@ internal class RuntimeLifecycleController(
             }
             log(LogLevel.Info, "已同步 ${favoriteSync.getOrThrow().count} 项收藏到 ${mode.label} 模式")
 
+            if (mode == RunMode.Shizuku) {
+                val prepared = runCatching {
+                    check(ShizukuAccess.granted()) { "Shizuku 授权已失效" }
+                    ShizukuRuntime.prepareData(context, current.variant.key)
+                }
+                if (prepared.isFailure) {
+                    log(LogLevel.Error, "切换失败，${prepared.exceptionOrNull()?.message}")
+                    if (shouldResume) startServiceLocked()
+                    return
+                }
+            }
             stateStore.clearRuntimeStartedAt()
             RuntimeModePrefs.put(context, mode)
+            SystemHeartbeatScheduler.refresh(context)
             val rootAutoStartEnabled = RootAutoStartPrefs.isBootAutoStartEnabled(context)
             if (shouldSyncRootAutoStartModeFlag(mode, rootAutoStartEnabled)) {
                 val flagResult = RootAutoStartModule.writeRunModeFlag(mode)
@@ -632,7 +724,7 @@ internal class RuntimeLifecycleController(
                     log(LogLevel.Warn, "开机触发模式同步失败：${flagResult.message}")
                 }
             } else if (rootAutoStartEnabled) {
-                log(LogLevel.Info, "已切换到普通模式：跳过 Root 开机触发模式同步，避免普通模式触发 Root 授权")
+                log(LogLevel.Info, "已切换到${mode.label}模式，跳过 Root 开机触发模式同步")
             }
             if (shouldCloseRootShellSessionForMode(mode)) {
                 RootShell.closeSession()
@@ -780,7 +872,11 @@ internal class RuntimeLifecycleController(
     }
 
     private fun syncRuntimeEnvFromPrefs(mode: RunMode) {
-        if (mode == RunMode.Normal) {
+        if (mode == RunMode.Shizuku) {
+            ShizukuRuntime.prepareData(context, state.value.variant.key)
+            return
+        }
+        if (mode != RunMode.Root) {
             val normalDir = runCatching {
                 NodeProjectManager.ensureProjectExtracted(context, RuntimePaths.normalProjectDir(context))
             }.getOrElse {

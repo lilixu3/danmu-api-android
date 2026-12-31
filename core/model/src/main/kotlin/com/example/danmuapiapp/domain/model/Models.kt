@@ -31,7 +31,11 @@ enum class RunMode(
     val requiresRoot: Boolean
 ) {
     Normal("normal", "普通", false),
-    Root("root", "Root", true);
+    Root("root", "Root", true),
+    Shizuku("shizuku", "Shizuku", false);
+
+    // 普通与 Shizuku 共享核心安装记录，运行数据各自独立。
+    val storageKey: String get() = if (requiresRoot) Root.key else Normal.key
 
     companion object {
         fun fromKey(raw: String?): RunMode? {

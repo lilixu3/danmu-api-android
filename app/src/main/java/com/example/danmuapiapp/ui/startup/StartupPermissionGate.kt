@@ -409,7 +409,7 @@ internal fun StartupPermissionGateScreen(
     val totalSteps = pendingSteps.size.coerceAtLeast(1)
     val progress = stepIndex.toFloat() / totalSteps.toFloat()
     val stepSubtitle = when (currentStep) {
-        SetupStep.Mode -> "先确定这台设备用普通模式还是 Root 模式。这里不会直接启动或停止服务。"
+        SetupStep.Mode -> "选择普通、Root 或 Shizuku 模式。这里不会直接启动或停止服务。"
         SetupStep.Core -> "把当前要用的核心准备好。下载只处理核心文件，不会在这里启动服务。"
         SetupStep.Dependency -> "检查核心运行依赖，缺失项修复并校验通过后才会进入下一步。"
         SetupStep.Permission -> if (permissionState.localNetworkReady.not()) {

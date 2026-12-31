@@ -88,11 +88,15 @@ fun SettingsHubScreen(
 
     val runModeSummary = if (state.runMode == RunMode.Root) {
         "适合长期后台、自启和低端口监听"
+    } else if (state.runMode == RunMode.Shizuku) {
+        "Shizuku 授权状态与独立服务"
     } else {
         "无需 Root，适合日常使用与快速调试"
     }
     val workDirSummary = if (state.runMode == RunMode.Root) {
         "Root 专用运行目录，适合自启与常驻"
+    } else if (state.runMode == RunMode.Shizuku) {
+        "Shizuku 独立运行数据目录"
     } else {
         "应用私有目录，由系统统一管理"
     }
@@ -106,7 +110,7 @@ fun SettingsHubScreen(
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> {
             "可在系统控制中心编辑页手动添加，用于一键启停当前模式"
         }
-        else -> "添加到控制中心，用于一键启停普通/Root 模式"
+        else -> "添加到控制中心，用于一键启停当前模式的服务"
     }
     val githubTokenSummary = if (githubTokenConfigured) {
         "已配置，用于提升 GitHub API 配额与下载稳定性"
@@ -200,7 +204,7 @@ fun SettingsHubScreen(
                     onClick = onOpenWorkDir,
                     trailing = {
                         SettingsStatusBadge(
-                            text = if (state.runMode == RunMode.Root) "Root 目录" else "应用目录",
+                            text = if (state.runMode == RunMode.Normal) "应用目录" else "${state.runMode.label} 目录",
                             accent = MaterialTheme.colorScheme.secondary
                         )
                     }

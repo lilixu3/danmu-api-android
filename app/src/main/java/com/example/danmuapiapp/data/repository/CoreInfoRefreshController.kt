@@ -122,7 +122,7 @@ internal class CoreInfoRefreshController(
 
     fun loadState(variant: ApiVariant, mode: RunMode): LoadedCoreState {
         val location = locationOf(variant, mode)
-        if (mode == RunMode.Normal) {
+        if (mode != RunMode.Root) {
             NodeProjectManager.normalizeCoreLayout(location.normalDir)
         }
         val installed = hasValidCore(variant, mode)
@@ -227,7 +227,7 @@ internal class CoreInfoRefreshController(
 
     @Synchronized
     fun startWatcher(mode: RunMode) {
-        if (mode != RunMode.Normal) {
+        if (mode == RunMode.Root) {
             watcher?.stop()
             watcher = null
             return

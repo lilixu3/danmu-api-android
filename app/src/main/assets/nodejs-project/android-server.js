@@ -151,6 +151,12 @@ function _exitProcess(exitCode) {
 async function _gracefulShutdown(exitCode = 0, reason = 'shutdown') {
   if (_shutdownPromise) return _shutdownPromise;
 
+  // Shizuku 单独运行 Node 子进程。遇到未释放的连接时，给优雅退出留出两秒。
+  // 普通和 Root 模式仍需让 node::Start 自然返回。
+  if (process.env.DANMU_SUPERVISOR_PID === String(process.ppid)) {
+    setTimeout(() => process.exit(exitCode), 2000).unref();
+  }
+
   _shutdownPromise = (async () => {
     log('Shutting down ...', reason);
     shutdownFn = null;
@@ -357,7 +363,7 @@ const workerRuntime = createServerWorkerRuntime({
 });
 let _loadedRuntimeVariant = '';
 const { createRuntimeContext, guardSession } = require('./app-runtime-context.js');
-const runtimeDataContext = createRuntimeContext(HOME, () => _loadedRuntimeVariant || _getVariant(), _getEnvSnapshot);
+const runtimeDataContext = createRuntimeContext(HOME, () => _loadedRuntimeVariant || _getVariant(), _getEnvSnapshot, __dirname);
 const danmakuCache = createDanmakuCache({
   sendJson: _sendJson,
   isAdminAuthorized: _isAdminAuthorized,

@@ -131,7 +131,18 @@ object AppOutboundSettingsStore {
             atomic.failWrite(stream)
             throw error
         }
+        if (RuntimeModePrefs.get(context) == RunMode.Shizuku) {
+            syncShizukuConfig(context)
+        }
         RootAutoStartModule.scheduleInstalledScriptMigration(context)
+    }
+
+    @Synchronized fun syncShizukuConfig(context: Context) {
+        val target = File(RuntimePaths.shizukuBaseDir(context), "nodejs-project/outbound/settings.json")
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "settings.json.tmp")
+        configFile(context).copyTo(tmp, overwrite = true)
+        check(tmp.renameTo(target)) { "写入 Shizuku 出站设置失败" }
     }
 
     @Synchronized fun saveProxy(context: Context, proxy: AppProxySettings) {
@@ -179,7 +190,9 @@ object AppOutboundSettingsStore {
 
     fun statusText(context: Context): String {
         if (!read(context).enabled) return "关闭"
-        val file = File(directory(context), "status.json")
+        val file = if (RuntimeModePrefs.get(context) == RunMode.Shizuku) {
+            File(RuntimePaths.projectDir(context, RunMode.Shizuku), "outbound/status.json")
+        } else File(directory(context), "status.json")
         val raw = runCatching { file.readText() }.getOrElse {
             if (RuntimeModePrefs.get(context) != RunMode.Root) return "等待服务启动"
             RootShell.exec("cat ${shellQuote(file.absolutePath)} 2>/dev/null", 2000).stdout

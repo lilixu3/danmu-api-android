@@ -77,8 +77,8 @@ fun ServiceConfigScreen(
                         label = { Text("端口") },
                         leadingIcon = { Icon(Icons.Rounded.Lan, null) },
                         supportingText = {
-                            val hint = if (state.runMode == RunMode.Normal) {
-                                "普通模式支持 1024 – 65535（Root 支持 1 – 65535）"
+                            val hint = if (state.runMode != RunMode.Root) {
+                                "${state.runMode.label}模式支持 1024 – 65535（Root 支持 1 – 65535）"
                             } else {
                                 "范围 1 – 65535"
                             }
@@ -186,8 +186,8 @@ fun ServiceConfigScreen(
                         portError = "请输入有效端口（1-65535）"
                         return@GradientButton
                     }
-                    if (state.runMode == RunMode.Normal && port in 1..1023) {
-                        portError = "普通模式仅支持 1024-65535，请切换 Root 模式后再使用低位端口"
+                    if (state.runMode != RunMode.Root && port in 1..1023) {
+                        portError = "${state.runMode.label}模式仅支持 1024-65535，请切换 Root 模式后再使用低位端口"
                         return@GradientButton
                     }
                     viewModel.saveServiceConfig(port, tokenText.trim(), listenMode)

@@ -298,7 +298,8 @@ object NodeProjectManager {
     fun writeRuntimeEnv(
         context: Context,
         targetProjectDir: File = normalProjectDir(context),
-        preferredVariantKey: String? = null
+        preferredVariantKey: String? = null,
+        shizuku: Boolean = false
     ) {
         val prefs = context.getSharedPreferences("runtime", Context.MODE_PRIVATE)
         val envFile = File(targetProjectDir, "config/.env")
@@ -342,7 +343,8 @@ object NodeProjectManager {
         } else {
             portFromEnv ?: 9321
         }
-        val runtimeProfile = NormalModeRuntimeProfiles.current(context)
+        // 独立服务在私有目录运行快照，核心更新后通过重启加载。
+        val runtimeProfile = if (shizuku) null else NormalModeRuntimeProfiles.current(context)
 
         val updates = linkedMapOf<String, String>()
         updates["DANMU_API_VARIANT"] = variantValue
@@ -378,8 +380,8 @@ object NodeProjectManager {
             }
         }
         updates["LOG_LEVEL"] = prefs.safeGetString("log_level", "info").ifBlank { "info" }
-        updates["DANMU_API_WORKER"] = if (runtimeProfile.workerEnabled) "1" else "0"
-        updates["DANMU_API_HOT_RELOAD"] = if (runtimeProfile.hotReloadEnabled) "1" else "0"
+        updates["DANMU_API_WORKER"] = if (runtimeProfile?.workerEnabled != false) "1" else "0"
+        updates["DANMU_API_HOT_RELOAD"] = if (runtimeProfile?.hotReloadEnabled == true) "1" else "0"
         updates.putAll(buildRuntimeEnvLogDefaults(existingEnv))
 
         val touched = linkedSetOf<String>()

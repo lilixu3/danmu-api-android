@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.startup
 
+import com.example.danmuapiapp.data.service.ShizukuAccess
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -126,6 +127,12 @@ class StartupSetupViewModel @Inject constructor(
         viewModelScope.launch {
             isRunModeSwitching = true
             try {
+                if (target == RunMode.Shizuku) {
+                    ShizukuAccess.authorize()?.let {
+                        operationMessage = it
+                        return@launch
+                    }
+                }
                 if (target.requiresRoot) {
                     val check = withContext(Dispatchers.IO) {
                         RootShell.exec("id", timeoutMs = 4_000L)

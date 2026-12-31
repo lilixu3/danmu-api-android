@@ -112,15 +112,16 @@ async function freePort() {
   return port;
 }
 
-for (const worker of [false, true]) for (const malformedRedis of [false, true]) test(`real host fences stale mutations before core dispatch (${worker ? 'Worker' : 'direct'}, ${malformedRedis ? 'malformed Redis' : 'no Redis'})`, { timeout: 30000 }, async () => {
+for (const worker of [false, true]) for (const [malformedRedis, separateHome] of [[false, false], [true, false], [false, true]]) test(`real host fences stale mutations before core dispatch (${separateHome ? "separate data" : "in place"}, ${worker ? 'Worker' : 'direct'}, ${malformedRedis ? 'malformed Redis' : 'no Redis'})`, { timeout: 30000 }, async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'danmu-runtime-host-'));
   let child;
   let output = '';
   try {
     copyRuntimeAssets(runtimeRoot, directory);
     fs.symlinkSync(path.join(runtimeRoot, 'node_modules'), path.join(directory, 'node_modules'));
-    fs.mkdirSync(path.join(directory, 'config'));
-    fs.writeFileSync(path.join(directory, 'config/.env'), `TOKEN=fixture-token\nDANMU_API_WORKER=${worker}\nDANMU_API_HOT_RELOAD=false\n` +
+    const home = separateHome ? path.join(directory, 'app-data') : directory;
+    fs.mkdirSync(path.join(home, 'config'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'config/.env'), `TOKEN=fixture-token\nDANMU_API_WORKER=${worker}\nDANMU_API_HOT_RELOAD=false\n` +
       (malformedRedis ? 'UPSTASH_REDIS_REST_URL=not-a-url\nUPSTASH_REDIS_REST_TOKEN=fixture-redis-token\n' : ''));
     const core = path.join(directory, 'danmu_api_stable');
     fs.mkdirSync(core);
@@ -133,8 +134,8 @@ for (const worker of [false, true]) for (const malformedRedis of [false, true]) 
       }`);
     const port = await freePort();
     child = spawn(process.execPath, [path.join(directory, 'main.js')], {
-      cwd: directory,
-      env: { ...process.env, DANMU_API_HOME: directory, DANMU_API_PORT: String(port), DANMU_API_HOST: '127.0.0.1', DANMU_API_VARIANT: 'stable',
+      cwd: home,
+      env: { ...process.env, DANMU_API_HOME: home, DANMU_API_RUNTIME_IDENTITY: "fixture-identity", DANMU_API_PORT: String(port), DANMU_API_HOST: '127.0.0.1', DANMU_API_VARIANT: 'stable',
         DANMU_API_PROXY_PORT: String(await freePort()), OUTBOUND_MODE: 'off', DANMU_APP_OUTBOUND_CONFIG: '', PROXY_URL: '' },
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -149,8 +150,12 @@ for (const worker of [false, true]) for (const malformedRedis of [false, true]) 
       await pause(100);
     }
     assert.equal(health?.coreReady, true, output);
-    assert.equal(health.resolvedHome, directory);
-    assert.equal(health.localDanmuLibraryId, libraryIdentity(directory));
+    assert.equal(health.resolvedHome, home);
+    assert.equal(health.runtimeIdentity, "fixture-identity");
+    assert.equal(health.pid, child.pid);
+    const ping = await (await fetch(base + '/__ping')).json();
+    assert.equal(ping.pid, child.pid);
+    assert.equal(health.localDanmuLibraryId, libraryIdentity(home));
     assert.equal(health.variant, 'stable');
     assert.equal((await fetch(base + '/fixture-token/api/v2/search/anime?keyword=fixture')).status, 200);
     assert.equal((await fetch(base + '/fixture-token/api/v2/comment/123')).status, 200);

@@ -1,5 +1,7 @@
 package com.example.danmuapiapp.ui.screen.settings
 
+import com.example.danmuapiapp.data.service.ShizukuAccess
+import com.example.danmuapiapp.data.service.NodeRecoveryHistory
 import com.example.danmuapiapp.ui.component.AppToast
 
 
@@ -71,6 +73,7 @@ import com.example.danmuapiapp.ui.screen.home.NormalModeKeepAliveGuideNavigator
 import com.example.danmuapiapp.ui.component.SettingsDivider
 import com.example.danmuapiapp.ui.component.SettingsGroup
 import com.example.danmuapiapp.ui.component.SettingsItem
+import com.example.danmuapiapp.ui.component.SettingsValueItem
 import com.example.danmuapiapp.ui.component.SettingsPageHeader
 import androidx.compose.ui.graphics.Color
 import com.example.danmuapiapp.ui.component.SettingsSwitchItem
@@ -91,6 +94,8 @@ fun RuntimeAndDirScreen(
     val serviceNotificationInfoEnabled by viewModel.serviceNotificationInfoEnabled.collectAsStateWithLifecycle()
     val rootNotificationEnabled by viewModel.rootNotificationEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shizukuStatus by ShizukuAccess.status.collectAsStateWithLifecycle()
+    val recoverySummary by NodeRecoveryHistory.summary.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val isModeSwitching = state.status == ServiceStatus.Starting ||
         state.status == ServiceStatus.Stopping ||
@@ -127,6 +132,11 @@ fun RuntimeAndDirScreen(
         }
     }
 
+    LaunchedEffect(state.runMode, state.status) {
+        if (state.runMode == RunMode.Shizuku) ShizukuAccess.refresh()
+        if (state.runMode == RunMode.Normal) NodeRecoveryHistory.refresh(context)
+    }
+
     LaunchedEffect(state.runMode) {
         viewModel.refreshRuntimeRelatedStates()
         if (state.runMode == RunMode.Normal) {
@@ -137,6 +147,7 @@ fun RuntimeAndDirScreen(
     DisposableEffect(lifecycleOwner, state.runMode, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                if (state.runMode == RunMode.Shizuku) ShizukuAccess.refresh()
                 viewModel.refreshRuntimeRelatedStates()
                 if (state.runMode == RunMode.Normal) {
                     isBatteryWhitelisted = NormalModeKeepAliveGuideNavigator.isIgnoringBatteryOptimizations(context)
@@ -162,7 +173,7 @@ fun RuntimeAndDirScreen(
         ) {
             SettingsPageHeader(
                 title = "运行模式",
-                subtitle = "模式切换与开机自启方案",
+                subtitle = if (state.runMode == RunMode.Shizuku) "Shizuku 独立服务" else "Shizuku 会以高权限运行核心，请仅使用可信核心",
                 onBack = onBack
             )
 
@@ -172,7 +183,9 @@ fun RuntimeAndDirScreen(
                         RunMode.entries.forEachIndexed { index, mode ->
                             SegmentedButton(
                                 selected = state.runMode == mode,
-                                onClick = { viewModel.updateRunMode(mode) },
+                                onClick = {
+                                    viewModel.updateRunMode(mode)
+                                },
                                 enabled = !isModeSwitching,
                                 shape = SegmentedButtonDefaults.itemShape(index, RunMode.entries.size)
                             ) {
@@ -183,11 +196,37 @@ fun RuntimeAndDirScreen(
                 }
             }
 
+            if (state.runMode == RunMode.Shizuku) {
+                SettingsGroup(title = "Shizuku 独立服务") {
+                    SettingsValueItem(
+                        title = "授权状态",
+                        value = shizukuStatus,
+                        icon = Icons.Rounded.Verified
+                    )
+                    Text(
+                        text = "服务由 Shizuku 独立运行，划掉应用后可继续提供弹幕。请只使用可信核心。重启设备后需重新启动 Shizuku 和服务。",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                }
+                return@Column
+            }
+
+            if (state.runMode == RunMode.Normal) {
+                SettingsGroup(title = "服务守护") {
+                    Text(
+                        text = recoverySummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                }
+            }
+
             SettingsGroup(title = "开机自启方案") {
                 if (state.runMode == RunMode.Normal) {
                     SettingsSwitchItem(
                         title = "开机自启",
-                        subtitle = "普通模式：重启手机后自动启动前台服务",
+                        subtitle = "重启手机后自动启动前台服务",
                         icon = Icons.Rounded.PowerSettingsNew,
                         checked = viewModel.normalBootAutoStartEnabled,
                         onCheckedChange = viewModel::setNormalBootAutoStart
@@ -223,11 +262,11 @@ fun RuntimeAndDirScreen(
                                     "已开启：无障碍心跳，每 ${heartbeatIntervalMinutes} 分钟检查一次"
                                 }
                                 KeepAliveHeartbeatMode.System -> {
-                                    "已开启：系统定时心跳，每 ${effectiveSystemIntervalMinutes} 分钟检查一次"
+                                    "约每 ${effectiveSystemIntervalMinutes} 分钟检查，休眠时延后，无需无障碍"
                                 }
                             }
                         } else {
-                            "关闭：仅使用事件驱动保活，不做定时检查"
+                            "未启用额外的心跳检查，保留服务自身的恢复机制"
                         },
                         icon = Icons.Rounded.PowerSettingsNew,
                         checked = heartbeatEnabled,
@@ -333,7 +372,7 @@ fun RuntimeAndDirScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "普通模式稳定策略",
+                            text = "运行稳定策略",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -596,13 +635,13 @@ private fun normalModeStabilitySummary(
                 } else {
                     reasons.joinToString("、")
                 }
-                "自动模式下当前已启用稳定优先：关闭 worker 和热更新，并减少普通模式刷新压力。原因：$reasonText。"
+                "自动模式下当前已启用稳定优先：关闭 worker 和热更新，并降低刷新频率。原因：$reasonText。"
             } else {
                 "自动模式下当前保持性能优先：继续使用 worker 和热更新。"
             }
         }
         NormalModeStabilityMode.PreferStability -> {
-            "已手动固定为稳定优先：普通模式会关闭 worker 和热更新，并放宽启动等待时间。"
+            "已手动固定为稳定优先：关闭 worker 和热更新，并放宽启动等待时间。"
         }
         NormalModeStabilityMode.PreferPerformance -> {
             "已手动固定为性能优先：即使是低内存设备或共享存储目录，也不会主动降级。"

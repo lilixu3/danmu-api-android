@@ -129,9 +129,9 @@ class DanmuQuickSettingsTileService : TileService() {
         )
 
         when (state.runMode) {
-            RunMode.Normal -> {
-                AppDiagnosticLogger.i(this, TAG, "控制中心请求停止普通模式")
-                runtimeRepository.addLog(LogLevel.Info, "控制中心请求停止普通模式")
+            RunMode.Normal, RunMode.Shizuku -> {
+                AppDiagnosticLogger.i(this, TAG, "控制中心请求停止${state.runMode.label}模式")
+                runtimeRepository.addLog(LogLevel.Info, "控制中心请求停止${state.runMode.label}模式")
                 runtimeRepository.stopService()
             }
 

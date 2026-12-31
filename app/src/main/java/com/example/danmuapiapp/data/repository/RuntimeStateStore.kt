@@ -109,7 +109,7 @@ internal class RuntimeStateStore(
                             ?: System.currentTimeMillis()
                     }
 
-                    RunMode.Normal -> recoverNormalRuntimeStartedAtFromHealth(port)
+                    RunMode.Normal, RunMode.Shizuku -> recoverNormalRuntimeStartedAtFromHealth(port)
                         ?: System.currentTimeMillis()
                 }
                 saveRuntimeStartedAt(startedAt)
@@ -150,7 +150,8 @@ internal class RuntimeStateStore(
     }
 
     private fun normalRuntimeEnvFileForBootstrap(mode: RunMode): File? {
-        if (mode != RunMode.Normal) return null
+        if (mode == RunMode.Root) return null
+        if (mode == RunMode.Shizuku) return File(RuntimePaths.projectDir(context, mode), "config/.env")
         return runCatching {
             val projectDir = RuntimePaths.normalProjectDir(context)
             val entryFile = File(projectDir, "main.js")

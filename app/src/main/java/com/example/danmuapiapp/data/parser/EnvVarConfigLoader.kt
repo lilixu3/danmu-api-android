@@ -101,7 +101,7 @@ object EnvVarConfigLoader {
     private fun readVariantFromEnv(context: Context): String? {
         val mode = currentRunMode(context)
         val envFile = File(NodeProjectManager.projectDir(context, mode), "config/.env")
-        val text = if (mode != RunMode.Normal) {
+        val text = if (mode == RunMode.Root) {
             rootReadText(envFile.absolutePath)
         } else {
             runCatching { if (envFile.exists()) envFile.readText(Charsets.UTF_8) else "" }.getOrNull()
@@ -120,8 +120,9 @@ object EnvVarConfigLoader {
 
     private fun readEnvsJs(context: Context, variant: String): String? {
         val mode = currentRunMode(context)
-        val base = NodeProjectManager.projectDir(context, mode)
-        if (mode == RunMode.Normal) return readLocalCoreSource(base, variant)
+        val base = if (mode == RunMode.Shizuku) NodeProjectManager.normalProjectDir(context)
+            else NodeProjectManager.projectDir(context, mode)
+        if (mode != RunMode.Root) return readLocalCoreSource(base, variant)
         for (file in coreSourceCandidates(base, variant)) {
             if (!rootFileExists(file.absolutePath)) continue
             return rootReadText(file.absolutePath)

@@ -23,10 +23,10 @@ class CoreDisplayInfoCache @Inject constructor(
 
     internal fun scopeFor(mode: RunMode = RuntimePaths.currentRunMode(context)): String {
         val directory = when (mode) {
-            RunMode.Normal -> RuntimePaths.normalWorkDirIdentity(context)
+            RunMode.Normal, RunMode.Shizuku -> RuntimePaths.normalWorkDirIdentity(context)
             RunMode.Root -> RuntimePaths.rootBaseDir(context).absolutePath
         }
-        return "${mode.key}:$directory"
+        return "${mode.storageKey}:$directory"
     }
 
     internal fun read(): CoreDisplayInfoSnapshot? =

@@ -423,8 +423,8 @@ internal fun QuickPortDialog(
     onApply: (Int) -> Unit,
     onPortError: (String) -> Unit
 ) {
-    val modeHint = if (runMode == RunMode.Normal) {
-        "普通模式支持 1024 – 65535（Root 支持 1 – 65535）"
+    val modeHint = if (runMode != RunMode.Root) {
+        "${runMode.label}模式支持 1024 – 65535（Root 支持 1 – 65535）"
     } else {
         "Root 模式支持 1 – 65535"
     }
@@ -515,8 +515,8 @@ internal fun QuickPortDialog(
                         onPortError("请输入有效端口（1-65535）")
                         return@DialogActionButton
                     }
-                    if (runMode == RunMode.Normal && port in 1..1023) {
-                        onPortError("普通模式仅支持 1024-65535，请切换 Root 模式后再使用低位端口")
+                    if (runMode != RunMode.Root && port in 1..1023) {
+                        onPortError("${runMode.label}模式仅支持 1024-65535，请切换 Root 模式后再使用低位端口")
                         return@DialogActionButton
                     }
                     if (port == currentPort) {

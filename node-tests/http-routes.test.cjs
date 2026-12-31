@@ -346,3 +346,19 @@ test('app_section deep links inject the requested core section without caching',
     assert.equal(response.headers.get('cache-control'), 'no-store');
   });
 });
+
+test('local ping is read-only and cannot be forwarded', async () => {
+  await withServer({}, async ({state, metrics}, base) => {
+    const res = await fetch(`${base}/__ping`);
+    assert.equal(res.status, 200);
+    assert.ok(Number(res.headers.get('content-length')) <= 256);
+    assert.deepEqual(await res.json(), {pid:process.pid, active:false});
+    for (const opts of [{headers:{'x-forwarded-for':'127.0.0.1'}}, {headers:{forwarded:'for=example'}}, {method:'POST'}]) {
+      assert.equal((await fetch(`${base}/__ping`, opts)).status, 404);
+    }
+    assert.equal(metrics.requestCount, 0);
+    assert.equal(state.loadConfigCalls, 0);
+    assert.deepEqual(state.guardCalls, []);
+    assert.deepEqual(state.accessRecords, []);
+  });
+});

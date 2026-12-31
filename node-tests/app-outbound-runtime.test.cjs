@@ -83,3 +83,19 @@ test('runtime fingerprint covers every shipped host script and changes for DNS n
  assert.equal(fingerprint(),require('../app/src/main/assets/nodejs-project/app-outbound-runtime.js').networkRuntimeFingerprint);
  for(const name of ['android-server.js','worker-proxy.js','app-outbound-dns.js','app-outbound-native.js','app-series-refresh.js','app-url-metadata.js'])assert.notEqual(fingerprint(name),fingerprint());
 });
+
+test('a network change resets connections once without replacing the loopback backend',async()=>{
+ const {dir,configPath}=directory({enabled:true});
+ let changes=0,starts=0;
+ const runtime=createAppOutboundRuntime({configPath,startBackend:async()=>({
+   endpoint:'http://127.0.0.1:1',token:String(++starts),networkChanged(){changes++;},close(){}
+ })});
+ try {
+  await runtime.start();
+  for (let i=0;i<3;i++) fs.writeFileSync(path.join(dir,'network.changed'),String(i));
+  for (let i=0;i<40 && !changes;i++) await new Promise(resolve=>setTimeout(resolve,50));
+  assert.equal(changes,1);
+  assert.equal(starts,1);
+  assert.equal(runtime.snapshot().status,'ready');
+ }finally{await runtime.stop();fs.rmSync(dir,{recursive:true,force:true});}
+});

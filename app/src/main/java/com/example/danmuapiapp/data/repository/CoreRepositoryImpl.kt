@@ -350,7 +350,7 @@ class CoreRepositoryImpl @Inject constructor(
 
         val isMainThread = Looper.myLooper() == Looper.getMainLooper()
         val mode = currentRunMode()
-        if (mode != RunMode.Normal && isMainThread) {
+        if (mode == RunMode.Root && isMainThread) {
             // 避免主线程触发 su 检测导致界面卡顿，交给后台刷新后再更新状态。
             refreshCoreInfo()
             return false
@@ -364,7 +364,7 @@ class CoreRepositoryImpl @Inject constructor(
 
         val isMainThread = Looper.myLooper() == Looper.getMainLooper()
         val mode = currentRunMode()
-        if (mode != RunMode.Normal && isMainThread) {
+        if (mode == RunMode.Root && isMainThread) {
             refreshCoreInfo()
             return cached?.isReady == true
         }
@@ -524,9 +524,9 @@ class CoreRepositoryImpl @Inject constructor(
                 val location = getCoreLocation(variant, mode)
                 mutationMutex.withLock {
                     candidateController.load()
-                        ?.takeIf { it.variantKey == variant.key && it.runModeKey == mode.key }
+                        ?.takeIf { it.variantKey == variant.key && it.runModeKey == mode.storageKey }
                         ?.let { candidateController.clear(it, deleteBackup = true) }
-                    if (mode != RunMode.Normal) {
+                    if (mode == RunMode.Root) {
                         deleteRootCoreDir(location.rootDirPath)
                     }
                     if (location.normalDir.exists() && !location.normalDir.deleteRecursively()) {

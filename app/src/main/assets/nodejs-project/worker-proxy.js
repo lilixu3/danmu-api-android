@@ -257,6 +257,11 @@ const requestControllers = new Map();
 async function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
 
+  if (msg.type === 'ping') {
+    parentPort.postMessage({type: 'response', id: msg.id, pong: true});
+    return;
+  }
+
   if (msg.type === 'setEnv') {
     applyEnvSnapshot(msg.env || {});
     appOutboundBridge.update(msg.outbound);

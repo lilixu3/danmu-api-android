@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.screen.home
 
+import com.example.danmuapiapp.data.service.ShizukuAccess
 import com.example.danmuapiapp.data.service.RootShell
 import com.example.danmuapiapp.data.util.RuntimeTokenNormalizer
 import com.example.danmuapiapp.domain.model.RunMode
@@ -44,8 +45,8 @@ internal class HomeRuntimeQuickActionsController(
             postMessage("端口必须在 1-65535 之间")
             return
         }
-        if (state.runMode == RunMode.Normal && port in 1..1023) {
-            postMessage("普通模式无法监听 1-1023 端口，请切换 Root 模式或改用 1024+ 端口")
+        if (state.runMode != RunMode.Root && port in 1..1023) {
+            postMessage("${state.runMode.label}模式无法监听 1-1023 端口，请切换 Root 模式或改用 1024+ 端口")
             return
         }
         if (state.port == port) {
@@ -112,7 +113,8 @@ internal class HomeRuntimeQuickActionsController(
         val current = runtimeState.value.runMode
         val target = when (current) {
             RunMode.Normal -> RunMode.Root
-            RunMode.Root -> RunMode.Normal
+            RunMode.Root -> RunMode.Shizuku
+            RunMode.Shizuku -> RunMode.Normal
         }
         switchRunModeQuick(target)
     }
@@ -122,6 +124,12 @@ internal class HomeRuntimeQuickActionsController(
         if (runtimeState.value.runMode == target) return
 
         scope.launch {
+            if (target == RunMode.Shizuku) {
+                ShizukuAccess.authorize()?.let {
+                    postMessage(it)
+                    return@launch
+                }
+            }
             if (target.requiresRoot) {
                 val check = withContext(Dispatchers.IO) {
                     RootShell.exec("id", timeoutMs = 4000L)

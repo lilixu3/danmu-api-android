@@ -92,6 +92,17 @@
         tools:targetApi="35">
 
 
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <receiver
+            android:name=".data.service.NodeRecoveryReceiver"
+            android:exported="false" />
+
         <!-- Route before Hilt creates the normal-mode graph on TV devices. -->
         <activity
             android:name="com.example.danmuapiapp.CompatEntryActivity"

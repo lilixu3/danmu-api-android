@@ -172,8 +172,27 @@ internal class RuntimeStateReconciler(
         NodeService.ensureForegroundNotification(context)
     }
 
+    private var shizukuMisses = 0
+
     suspend fun reconcileInitialState() {
         val before = state.value
+        if (before.runMode == RunMode.Shizuku) {
+            if (before.transition != null || before.status == ServiceStatus.Starting ||
+                before.status == ServiceStatus.Stopping) return
+            val pid = probe.shizukuPid(before.port)
+            if (pid != null) {
+                shizukuMisses = 0
+                if (before.status != ServiceStatus.Running || before.pid != pid) {
+                    status.markRunning(pid = pid, forceNewStart = before.pid != null && before.pid != pid)
+                    log(LogLevel.Info, "已连接 Shizuku 独立服务，PID=$pid")
+                }
+            } else if (before.status == ServiceStatus.Running && ++shizukuMisses >= 3 &&
+                !probe.isPortOpen(before.port)) {
+                status.markStopped("Shizuku 服务未运行，可重新启动")
+                shizukuMisses = 0
+            }
+            return
+        }
         if (!status.rootRecoveryChecked && before.transition == null) {
             status.rootRecoveryChecked = true
             val recovered = when {
@@ -203,6 +222,7 @@ internal class RuntimeStateReconciler(
         }
 
         when (snapshot.runMode) {
+            RunMode.Shizuku -> return
             RunMode.Normal -> {
                 if (probe.isNormalRuntimeReachable(snapshot.port)) {
                     val serviceRunning = probe.isNormalServiceRunning()
@@ -247,7 +267,7 @@ internal class RuntimeStateReconciler(
     suspend fun reconcileNormalStateLocked() {
         val snapshot = state.value
         if (!shouldRunPeriodicNormalStateReconcile(snapshot.runMode, snapshot.status)) {
-            if (snapshot.runMode != RunMode.Normal) {
+            if (snapshot.runMode == RunMode.Root) {
                 normalStart.clearStartMarkers()
                 normalReconcileConsecutivePortMisses = 0
             }

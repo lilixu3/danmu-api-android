@@ -10,7 +10,7 @@ function libraryIdentity(home) {
   return 'file:' + digest(normalizeHome(home) + '/.cache/local-danmu');
 }
 
-function createRuntimeContext(home, getVariant, getEnv) {
+function createRuntimeContext(home, getVariant, getEnv, projectDir = home) {
   const bootId = randomUUID();
   let capabilityRevision = '';
   let cacheClearSupport = 'Unknown';
@@ -23,13 +23,13 @@ function createRuntimeContext(home, getVariant, getEnv) {
       'apis/system-api.js', 'danmu_api/apis/system-api.js', 'danmu-api/apis/system-api.js'];
     const revision = digest(files.map(name => {
       try {
-        const stat = fs.statSync(path.join(home, 'danmu_api_' + variant, name));
+        const stat = fs.statSync(path.join(projectDir, 'danmu_api_' + variant, name));
         return `${name}:${stat.size}:${stat.mtimeMs}:${stat.ino}`;
       } catch { return `${name}:missing`; }
     }).join('|'));
     const localDanmuLibraryId = libraryIdentity(home);
     if (capabilityRevision !== revision) {
-      cacheClearSupport = detectCacheClearSupport(path.join(home, 'danmu_api_' + variant));
+      cacheClearSupport = detectCacheClearSupport(path.join(projectDir, 'danmu_api_' + variant));
       capabilityRevision = revision;
     }
     const configuration = digest(JSON.stringify(Object.keys(env).sort().map(key => [key, env[key]])));

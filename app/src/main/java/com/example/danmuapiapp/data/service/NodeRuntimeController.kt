@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
 /**
  * :node 进程级运行时所有者。Service 重建只替换通知宿主，不取消启动工作、
  * 不丢弃 JNI 线程，也不在同一进程重复调用 node::Start。
- * 保留原有启动/停止流程，不添加运行中巡检或基于探测结果的自动重启。
+ * 运行期延迟检查由 NodeRuntimeMonitor 处理，跨进程恢复统一由主进程协调。
  */
 internal class NodeRuntimeController private constructor(private val context: Context) {
     companion object {

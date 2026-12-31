@@ -158,7 +158,7 @@ internal class RuntimeStatusController(
         statusMessage: String? = null
     ) {
         val mode = state.value.runMode
-        if (mode == RunMode.Normal) {
+        if (mode != RunMode.Root) {
             normalStart.clearStartMarkers()
         }
         val startedAt = stateStore.ensureRuntimeStartedAt(
@@ -202,7 +202,7 @@ internal class RuntimeStatusController(
 
     fun markStopped(statusMessage: String? = null) {
         val failedAttempt = candidateStartAttempt
-        if (state.value.runMode == RunMode.Normal) {
+        if (state.value.runMode != RunMode.Root) {
             normalStart.clearStartMarkers()
         }
         stateStore.clearRuntimeStartedAt()
@@ -239,7 +239,7 @@ internal class RuntimeStatusController(
         if (shouldClearStartedAtOnError(snapshot.runMode, portOpen, rootProbablyRunning)) {
             stateStore.clearRuntimeStartedAt()
         }
-        if (snapshot.runMode == RunMode.Normal && !stillRunning) {
+        if (snapshot.runMode != RunMode.Root && !stillRunning) {
             normalStart.clearStartMarkers()
         }
 
@@ -266,7 +266,7 @@ internal class RuntimeStatusController(
 
     fun armCandidateObservation(variant: ApiVariant, runMode: RunMode) {
         val candidate = coreRepository.candidateState.value ?: return
-        if (candidate.variant != variant || candidate.runMode != runMode) return
+        if (candidate.variant != variant || candidate.runMode.storageKey != runMode.storageKey) return
         candidateValidationJob?.cancel()
         candidateStartAttempt = CandidateStartAttempt(
             variant = variant,
@@ -306,7 +306,7 @@ internal class RuntimeStatusController(
             val snapshot = state.value
             val candidate = coreRepository.candidateState.value
             val stillMatches = snapshot.status == ServiceStatus.Running &&
-                snapshot.variant == attempt.variant && snapshot.runMode == attempt.runMode &&
+                snapshot.variant == attempt.variant && snapshot.runMode.storageKey == attempt.runMode.storageKey &&
                 CoreCandidateRecoveryPolicy.matchesAttempt(
                     candidate = candidate,
                     variant = attempt.variant,
@@ -315,6 +315,7 @@ internal class RuntimeStatusController(
                 )
             val reachable = when (attempt.runMode) {
                 RunMode.Normal -> probe.isNormalRuntimeReachable(snapshot.port)
+                RunMode.Shizuku -> probe.shizukuPid(snapshot.port) != null
                 RunMode.Root -> probe.isRootRuntimeOwnedByApp(snapshot.port)
             }
             if (!stillMatches || !reachable || candidateStartAttempt != attempt) return@launch

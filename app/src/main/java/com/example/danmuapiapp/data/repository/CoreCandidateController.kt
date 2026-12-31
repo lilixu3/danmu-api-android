@@ -56,7 +56,7 @@ internal class CoreCandidateController(
         runCatchingCancellable {
             mutationMutex.withLock {
                 val candidate = load() ?: return@withLock false
-                if (candidate.variantKey != variant.key || candidate.runModeKey != runMode.key ||
+                if (candidate.variantKey != variant.key || candidate.runModeKey != runMode.storageKey ||
                     candidate.installedAtMs != expectedInstalledAtMs
                 ) {
                     return@withLock false
@@ -75,7 +75,7 @@ internal class CoreCandidateController(
         runCatchingCancellable {
             mutationMutex.withLock {
                 val candidate = load() ?: return@withLock false
-                if (candidate.variantKey != variant.key || candidate.runModeKey != runMode.key ||
+                if (candidate.variantKey != variant.key || candidate.runModeKey != runMode.storageKey ||
                     candidate.installedAtMs != expectedInstalledAtMs
                 ) {
                     return@withLock false
@@ -97,7 +97,7 @@ internal class CoreCandidateController(
                 if (!NodeProjectManager.hasValidCore(targetDir)) {
                     throw IOException("恢复点中的核心文件不完整")
                 }
-                if (runMode != RunMode.Normal) {
+                if (runMode == RunMode.Root) {
                     syncRoot(targetDir, candidate.rootDirPath)
                 }
                 clear(candidate, deleteBackup = false)

@@ -75,7 +75,7 @@ internal object RuntimeRestartEvidence {
                 pidChanged || uptimeReset
             }
 
-            RunMode.Normal -> state.uptimeSeconds < beforeRestart.uptimeSeconds
+            RunMode.Normal, RunMode.Shizuku -> state.uptimeSeconds < beforeRestart.uptimeSeconds
         }
     }
 }

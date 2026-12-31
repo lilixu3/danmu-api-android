@@ -58,8 +58,9 @@ object SystemHeartbeatScheduler {
 
             val intervalMinutes = NodeKeepAlivePrefs.getEffectiveSystemHeartbeatIntervalMinutes(context)
             val triggerAt = SystemClock.elapsedRealtime() + intervalMinutes * 60_000L
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            // 设备休眠时延后到下次唤醒，不单独唤醒 CPU。
+            alarmManager.set(
+                AlarmManager.ELAPSED_REALTIME,
                 triggerAt,
                 pendingIntent
             )

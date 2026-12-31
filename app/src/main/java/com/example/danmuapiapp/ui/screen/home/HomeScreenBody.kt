@@ -137,10 +137,7 @@ internal fun HomeScreenBody(
                     transitionTitle = runtimeTransitionTitle,
                     isCoreInstalled = isCoreInstalled,
                     isCoreInfoLoading = isCoreInfoLoading,
-                    runModeLabel = when (state.runMode) {
-                        RunMode.Normal -> "普通"
-                        RunMode.Root -> "Root"
-                    },
+                    runModeLabel = state.runMode.label,
                     uptime = uptimeText,
                     variantLabel = currentVariantLabel,
                     isRunning = isRunning,

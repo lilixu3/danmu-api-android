@@ -76,3 +76,14 @@ internal fun extractHealthString(body: String, fieldName: String): String? {
         ?.getOrNull(1)
         ?.trim()
 }
+
+/** 三种模式共用安装标识，只有数据目录和标识同时匹配才能接管独立服务。 */
+internal fun ownedShizukuPid(body: String, identity: String, home: String): Int? {
+    if (identity.isBlank() || home.isBlank()) return null
+    return runCatching {
+        val health = org.json.JSONObject(body)
+        if (!health.optBoolean("ok") || health.optString("runtimeIdentity") != identity ||
+            normalizeRuntimeHome(health.optString("resolvedHome")) != normalizeRuntimeHome(home)) return null
+        health.optInt("pid").takeIf { it > 0 }
+    }.getOrNull()
+}

@@ -66,7 +66,7 @@ internal class CoreInstallController(
             }
             backupDir = replaceCoreDirectory(pending.targetDir, pending.stagingDir)
             targetReplaced = true
-            if (pending.mode != RunMode.Normal) {
+            if (pending.mode == RunMode.Root) {
                 syncRoot(pending.targetDir, pending.rootDirPath)
                 if (!hasValidRootCore(pending.rootDirPath)) {
                     throw IOException("Root 核心同步后仍缺少关键入口文件")
@@ -88,7 +88,7 @@ internal class CoreInstallController(
             saveCandidate(
                 PersistedCoreCandidate(
                     variantKey = pending.repair.variant.key,
-                    runModeKey = pending.mode.key,
+                    runModeKey = pending.mode.storageKey,
                     actionLabel = pending.repair.actionLabel,
                     installedAtMs = now(),
                     targetDirPath = pending.targetDir.absolutePath,
@@ -99,7 +99,7 @@ internal class CoreInstallController(
         } catch (error: Exception) {
             if (targetReplaced) {
                 runCatching { restoreCoreDirectory(pending.targetDir, backupDir) }
-                if (pending.mode != RunMode.Normal && pending.targetDir.exists()) {
+                if (pending.mode == RunMode.Root && pending.targetDir.exists()) {
                     runCatching { syncRoot(pending.targetDir, pending.rootDirPath) }
                 }
             }
@@ -116,7 +116,7 @@ internal class CoreInstallController(
             stagingCoreDir = pending.stagingDir,
             installedCoreDir = pending.targetDir,
             afterInstall = {
-                if (pending.mode != RunMode.Normal) {
+                if (pending.mode == RunMode.Root) {
                     syncRoot(pending.targetDir, pending.rootDirPath)
                 }
             },

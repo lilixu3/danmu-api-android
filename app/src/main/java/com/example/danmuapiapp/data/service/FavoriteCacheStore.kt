@@ -30,7 +30,7 @@ object FavoriteCacheStore {
 
     fun read(context: Context, mode: RunMode, projectDir: File = RuntimePaths.projectDir(context, mode)): Result<Snapshot> = runCatching {
         val raw = when (mode) {
-            RunMode.Normal -> readNormal(projectDir)
+            RunMode.Normal, RunMode.Shizuku -> readNormal(projectDir)
             RunMode.Root -> readRoot(context, projectDir)
         }
         snapshotOf(raw)
@@ -39,7 +39,7 @@ object FavoriteCacheStore {
     fun write(context: Context, mode: RunMode, raw: String, projectDir: File = RuntimePaths.projectDir(context, mode)): Result<Snapshot> = runCatching {
         val snapshot = snapshotOf(raw)
         when (mode) {
-            RunMode.Normal -> writeNormal(projectDir, snapshot.content)
+            RunMode.Normal, RunMode.Shizuku -> writeNormal(projectDir, snapshot.content)
             RunMode.Root -> writeRoot(context, projectDir, snapshot.content)
         }
         snapshot

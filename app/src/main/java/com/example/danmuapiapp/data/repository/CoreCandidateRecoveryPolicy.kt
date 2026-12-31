@@ -24,7 +24,7 @@ internal object CoreCandidateRecoveryPolicy {
         installedAtMs: Long
     ): Boolean {
         return candidate?.variant == variant &&
-            candidate.runMode == runMode &&
+            candidate.runMode.storageKey == runMode.storageKey &&
             candidate.installedAtMs == installedAtMs
     }
 

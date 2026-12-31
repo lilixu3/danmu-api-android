@@ -1,6 +1,6 @@
 # Node 27 App lite + OpenSSL 4.1.1（ECH/H3）。
-# Celestials316/nodejs-mobile-app-lite Release app-lite-v27.0.0-5，源码树 c4296617。
+# Celestials316/nodejs-mobile-app-lite Release app-lite-v27.0.0-6，源码树 580b3008。
 # JNI 与 C++ 运行库由本次构建从源码重编，全部使用 16 KB ELF 对齐。
-bf8d52ae4b67723b899e381c544c1e456d47513a523f55c1b444f11998887f3e  libnode/bin/arm64-v8a/libnode.so
-5b205dc4666b79d841cad102aba6fdae1bb0fc285634d82901a46a6bb9f9272e  libnode/bin/armeabi-v7a/libnode.so
-fd35a25434f6b6b08dbc9c758fc1104e1135edc3b1215f7d227ee1d8f9f05a6c  libnode/bin/x86_64/libnode.so
+7bc8bc164f911edef42cae561ec5b6c8ac2d959ae6da441a2d2441ab374849d3  libnode/bin/arm64-v8a/libnode.so
+3926c9f432df2060b28c7b45b9369101e93103aa3fd4be11576c19e11e1c1fab  libnode/bin/armeabi-v7a/libnode.so
+ba30a822f22b79bcf8aa7814521dc74dd9a0fbdd5830ae2fef5093673f2fca6a  libnode/bin/x86_64/libnode.so

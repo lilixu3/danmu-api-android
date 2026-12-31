@@ -66,7 +66,7 @@ internal fun readPermissionState(context: Context, runMode: RunMode): StartupPer
     ) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
     return StartupPermissionState(
         runMode = runMode,
-        notificationRequired = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+        notificationRequired = runMode == RunMode.Normal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
         notificationGranted = runCatching { NodeKeepAlivePrefs.hasPostNotificationsPermission(appContext) }.getOrDefault(false),
         notificationRequestAttempted = StartupPermissionGatePrefs.hasRequestedNotificationPermission(appContext),
         batteryOptimizationIgnored = NormalModeKeepAliveGuideNavigator.isIgnoringBatteryOptimizations(appContext),

@@ -42,6 +42,8 @@ class CoreCandidateRecoveryPolicyTest {
             installedAtMs = 200L,
             hasRecoveryPoint = true
         )
+        assertTrue(CoreCandidateRecoveryPolicy.matchesAttempt(candidate, ApiVariant.Stable, RunMode.Shizuku, 200L))
+        assertFalse(CoreCandidateRecoveryPolicy.matchesAttempt(candidate, ApiVariant.Stable, RunMode.Root, 200L))
 
         assertTrue(
             CoreCandidateRecoveryPolicy.matchesAttempt(

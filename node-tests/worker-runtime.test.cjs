@@ -172,3 +172,37 @@ test('worker shutdown waits for pending work then terminates', async () => {
   await new Promise(resolve => setTimeout(resolve, 250));
   assert.equal(worker.terminated, true);
 });
+
+test('concurrent worker failures share one replacement', async () => {
+  const {runtime, workers} = fixture();
+  const info = {dir: 'stable'};
+  await runtime.ensureActiveWorkerForVariant('stable', info);
+  const first = workers[0];
+  first.postMessage = msg => setImmediate(() => first.emit('message', {type:'error', id:msg.id, error:'worker exit 1'}));
+  const responses = await Promise.all(Array.from({length: 6}, () => runtime.handleRequestViaWorker(request(), '', 'stable', info)));
+  assert.equal(workers.length, 2);
+  assert.ok(responses.every(response => response.status === 200));
+});
+
+test('a live worker is retained when an upstream request times out', async () => {
+  const {runtime, workers} = fixture();
+  const info = {dir: 'stable'};
+  await runtime.ensureActiveWorkerForVariant('stable', info);
+  const worker = workers[0];
+  worker.postMessage = msg => setImmediate(() => worker.emit('message', msg.type === 'ping'
+    ? {type:'response', id:msg.id, pong:true}
+    : {type:'error', id:msg.id, error:'worker request timeout'}));
+  await assert.rejects(runtime.handleRequestViaWorker(request(), '', 'stable', info), /timeout/);
+  assert.equal(runtime.activeState.worker, worker);
+  assert.equal(workers.length, 1);
+});
+
+test('a POST is never replayed after worker failure', async () => {
+  const {runtime, workers} = fixture();
+  const info = {dir:'stable'};
+  await runtime.ensureActiveWorkerForVariant('stable', info);
+  const worker = workers[0];
+  worker.postMessage = () => setImmediate(() => worker.emit('exit', 1));
+  await assert.rejects(runtime.handleRequestViaWorker(request('/write', 'POST'), '', 'stable', info), /worker exit/);
+  assert.equal(workers.length, 1);
+});

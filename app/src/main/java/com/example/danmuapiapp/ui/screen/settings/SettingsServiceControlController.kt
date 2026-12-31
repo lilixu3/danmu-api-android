@@ -1,5 +1,6 @@
 package com.example.danmuapiapp.ui.screen.settings
 
+import com.example.danmuapiapp.data.service.ShizukuAccess
 import com.example.danmuapiapp.ui.common.prepareVariantSwitch
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -31,6 +32,8 @@ import com.example.danmuapiapp.ui.common.buildRootSwitchDeniedMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 /**
@@ -65,8 +68,8 @@ internal class SettingsServiceControlController(
     ) {
         val normalizedToken = RuntimeTokenNormalizer.normalizeInput(token)
         val old = runtimeRepo.runtimeState.value
-        if (old.runMode == RunMode.Normal && port in 1..1023) {
-            postMessage("普通模式无法监听 1-1023 端口，请切换 Root 模式或改用 1024+ 端口")
+        if (old.runMode != RunMode.Root && port in 1..1023) {
+            postMessage("${old.runMode.label}模式无法监听 1-1023 端口，请切换 Root 模式或改用 1024+ 端口")
             return
         }
 
@@ -121,6 +124,12 @@ internal class SettingsServiceControlController(
         scope.launch {
             isRunModeSwitching = true
             try {
+                if (mode == RunMode.Shizuku) {
+                    ShizukuAccess.authorize()?.let {
+                        postMessage(it)
+                        return@launch
+                    }
+                }
                 if (mode.requiresRoot) {
                     val check = withContext(Dispatchers.IO) {
                         RootShell.exec("id", timeoutMs = 4000L)
@@ -132,6 +141,13 @@ internal class SettingsServiceControlController(
                 }
 
                 runtimeRepo.updateRunMode(mode)
+                val switched = withTimeoutOrNull(15_000L) {
+                    runtimeRepo.runtimeState.first { it.runMode == mode }
+                }
+                if (switched == null) {
+                    postMessage("切换${mode.label}失败，请检查日志后重试")
+                    return@launch
+                }
                 refreshRuntimeRelatedStates()
                 refreshWorkDirInfo()
                 SystemHeartbeatScheduler.refresh(context)
@@ -148,9 +164,9 @@ internal class SettingsServiceControlController(
         normalBootAutoStartEnabled = enabled
         postMessage(
             if (enabled) {
-                "已开启普通模式开机自启"
+                "已开启前台服务开机自启"
             } else {
-                "已关闭普通模式开机自启"
+                "已关闭前台服务开机自启"
             }
         )
     }
@@ -213,7 +229,7 @@ internal class SettingsServiceControlController(
 
     fun setNormalModeStabilityMode(mode: NormalModeStabilityMode) {
         if (settingsRepo.normalModeStabilityMode.value == mode) {
-            postMessage("普通模式稳定策略已是 ${mode.label}")
+            postMessage("运行稳定策略已是 ${mode.label}")
             return
         }
         settingsRepo.setNormalModeStabilityMode(mode)
@@ -231,15 +247,15 @@ internal class SettingsServiceControlController(
             postMessage(
                 when {
                     state.runMode != RunMode.Normal -> {
-                        "普通模式稳定策略已改为 ${mode.label}，切回普通模式后生效"
+                        "运行稳定策略已改为 ${mode.label}，切回普通模式后生效"
                     }
                     state.status == ServiceStatus.Running -> {
-                        runtimeRepo.addLog(LogLevel.Info, "普通模式稳定策略已切换为 ${mode.label}，正在重启服务应用新策略")
+                        runtimeRepo.addLog(LogLevel.Info, "运行稳定策略已切换为 ${mode.label}，正在重启服务应用新策略")
                         runtimeRepo.restartService()
-                        "普通模式稳定策略已改为 ${mode.label}，服务正在重启"
+                        "运行稳定策略已改为 ${mode.label}，服务正在重启"
                     }
                     else -> {
-                        "普通模式稳定策略已改为 ${mode.label}，下次启动生效"
+                        "运行稳定策略已改为 ${mode.label}，下次启动生效"
                     }
                 }
             )
@@ -248,7 +264,7 @@ internal class SettingsServiceControlController(
 
     fun setNormalNotificationBehavior(behavior: NormalNotificationBehavior) {
         if (settingsRepo.normalNotificationBehavior.value == behavior) {
-            postMessage("普通模式通知行为已是 ${behavior.label}")
+            postMessage("服务通知行为已是 ${behavior.label}")
             return
         }
         settingsRepo.setNormalNotificationBehavior(behavior)
@@ -261,7 +277,7 @@ internal class SettingsServiceControlController(
         ) {
             NodeService.refreshForegroundNotification(context)
         }
-        postMessage("普通模式通知行为已改为 ${behavior.label}")
+        postMessage("服务通知行为已改为 ${behavior.label}")
     }
 
     fun setServiceNotificationInfoEnabled(enabled: Boolean) {
