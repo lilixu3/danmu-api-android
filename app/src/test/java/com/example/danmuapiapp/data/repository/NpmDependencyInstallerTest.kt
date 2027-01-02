@@ -15,7 +15,7 @@ class NpmDependencyInstallerTest {
     private val progress: DependencyProgress = { _, _, _, _ -> }
 
     @Test fun pinsExactVersionsAndReusesBundledUpgradePolicy() {
-        assertEquals("3.6.6", NpmDependencyPolicy.pinnedVersion(name, listOf("^3.4.2", "^3.6.6")))
+        assertEquals("3.6.8", NpmDependencyPolicy.pinnedVersion(name, listOf("^3.4.2", "^3.6.8")))
         assertEquals("1.0.1", NpmDependencyPolicy.pinnedVersion("unbundled", listOf("=1.0.1")))
         assertEquals("4.0.0", NpmDependencyPolicy.pinnedVersion(name, listOf("^4.0.0")))
         assertEquals("6.29.2", NpmDependencyPolicy.pinnedVersion("undici", listOf("^6.29.2")))

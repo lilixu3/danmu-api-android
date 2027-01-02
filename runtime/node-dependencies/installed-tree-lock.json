@@ -4,6 +4,15 @@
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
+    "node_modules/@ani-uni/dan-any": {
+      "version": "3.6.8",
+      "resolved": "https://registry.npmjs.org/@ani-uni/dan-any/-/dan-any-3.6.8.tgz",
+      "integrity": "sha512-zzZhANlG+llZTyLtA+yE3UlF/JUktN0qMmO3OyB7qLTg2koUR2HxSApxLbEE5HaDQzRxpYHpLXRFyoQUDfToPg==",
+      "license": "LGPL-3.0-or-later",
+      "dependencies": {
+        "@bufbuild/protobuf": "^2.17.0"
+      }
+    },
     "node_modules/@bokuweb/zstd-wasm": {
       "version": "0.0.27",
       "resolved": "https://registry.npmjs.org/@bokuweb/zstd-wasm/-/zstd-wasm-0.0.27.tgz",
@@ -11,12 +20,34 @@
       "license": "MIT"
     },
     "node_modules/@bufbuild/protobuf": {
-      "version": "2.13.0",
-      "resolved": "https://registry.npmjs.org/@bufbuild/protobuf/-/protobuf-2.13.0.tgz",
-      "integrity": "sha512-acq7c49vxfm1ggJ95P70TX7ABDM0vxr1SYD3BB0o0jnBLB4OAqeHyKuN+cD3w80gXEDQ2zxHpR6CUeA+O/aU9g==",
+      "version": "2.17.0",
+      "resolved": "https://registry.npmjs.org/@bufbuild/protobuf/-/protobuf-2.17.0.tgz",
+      "integrity": "sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==",
       "license": "(Apache-2.0 AND BSD-3-Clause)"
     },
     "node_modules/@dan-uni/dan-any": {
+      "version": "3.6.8",
+      "resolved": "https://registry.npmjs.org/@dan-uni/dan-any/-/dan-any-3.6.8.tgz",
+      "integrity": "sha512-IWvJOc1/x2bb+nectqJTtoQJBLVAm6OLFD28F/yMItfFvc8Pjx+cOPyDU5yyPt53W6rIas/6V83JKlPbeSy+8Q==",
+      "license": "LGPL-3.0-or-later",
+      "dependencies": {
+        "@bufbuild/protobuf": "^2.17.0"
+      }
+    },
+    "node_modules/@dan-uni/dan-any-ext-ass": {
+      "version": "2.2.3",
+      "resolved": "https://registry.npmjs.org/@dan-uni/dan-any-ext-ass/-/dan-any-ext-ass-2.2.3.tgz",
+      "integrity": "sha512-uMh6wDgPa2UsXqVfW+55IZCyD8WZwXmvqb8OpXJ+2iVkf9Drf987OicLHrfw5lJYsye9iS0PSbkK10lFs+x0xw==",
+      "license": "MIT",
+      "dependencies": {
+        "@bokuweb/zstd-wasm": "^0.0.27",
+        "@dan-uni/dan-any": "^2.2.3",
+        "base16384": "^1.0.0",
+        "brotli": "^1.3.3",
+        "pako": "^2.1.0"
+      }
+    },
+    "node_modules/@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any": {
       "version": "2.3.9",
       "resolved": "https://registry.npmjs.org/@dan-uni/dan-any/-/dan-any-2.3.9.tgz",
       "integrity": "sha512-EMpgs071uguoXqLMuEyFKr2wG5Nsa69gHQaXXPDOPA3HJveIdQtLK8dp9qrMXmyOGs4EzQtEqpJt4igJHH8Cfw==",
@@ -31,19 +62,6 @@
         "fast-xml-parser": "^5.10.1",
         "json-bigint": "^1.0.0",
         "zod": "^4.4.3"
-      }
-    },
-    "node_modules/@dan-uni/dan-any-ext-ass": {
-      "version": "2.2.3",
-      "resolved": "https://registry.npmjs.org/@dan-uni/dan-any-ext-ass/-/dan-any-ext-ass-2.2.3.tgz",
-      "integrity": "sha512-uMh6wDgPa2UsXqVfW+55IZCyD8WZwXmvqb8OpXJ+2iVkf9Drf987OicLHrfw5lJYsye9iS0PSbkK10lFs+x0xw==",
-      "license": "MIT",
-      "dependencies": {
-        "@bokuweb/zstd-wasm": "^0.0.27",
-        "@dan-uni/dan-any": "^2.2.3",
-        "base16384": "^1.0.0",
-        "brotli": "^1.3.3",
-        "pako": "^2.1.0"
       }
     },
     "node_modules/@electric-sql/pglite": {
@@ -666,6 +684,15 @@
       "license": "MIT",
       "dependencies": {
         "anynum": "^1.0.1"
+      }
+    },
+    "node_modules/undici": {
+      "version": "7.30.5",
+      "resolved": "https://registry.npmjs.org/undici/-/undici-7.30.5.tgz",
+      "integrity": "sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==",
+      "license": "MIT",
+      "engines": {
+        "node": ">=20.18.1"
       }
     },
     "node_modules/web-streams-polyfill": {

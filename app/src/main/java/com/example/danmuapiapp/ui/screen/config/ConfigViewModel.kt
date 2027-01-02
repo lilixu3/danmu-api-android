@@ -219,14 +219,14 @@ class ConfigViewModel @Inject constructor(
         }
     }
 
-    suspend fun verifyAiConnectivity(apiKey: String): Result<AiConnectivityVerifyResult> {
+    internal suspend fun verifyAiConnectivity(apiKey: String, settings: AiTestSettings): Result<AiConnectivityVerifyResult> {
         return runCatching {
             val key = apiKey.trim()
             if (key.isBlank()) {
                 error("请先输入 API Key")
             }
 
-            val payload = JSONObject().put("aiApiKey", key)
+            val payload = settings.payload(key)
             val root = postJson("/api/ai/verify", payload)
             val data = root.optJSONObject("data")
             val rootExplicitFailure = root.has("success") && !root.optBoolean("success", false)

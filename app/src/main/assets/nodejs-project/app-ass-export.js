@@ -23,6 +23,9 @@ function adaptImport(source) {
   if (!source.includes('export async function parseDanAny(') ||
       !source.includes('let adapterId = detected.candidates') ||
       !source.includes('export const danAnyFormatCatalog =') || !source.includes(marker)) return source;
+  // The new default Lite parser can return before the Full fallback runs.
+  source = source.replace('const adapterId = detectLiteSync(liteInput, detectOpts);',
+    'const adapterId = resolveExportAdapter(detectLiteSync(liteInput, detectOpts), filename, danAnyFormatCatalog);');
   return source.replace(marker,
     'adapterId = resolveExportAdapter(adapterId, filename, danAnyFormatCatalog);\n  ' + marker) +
     '\nimport { resolveExportAdapter } from ' + dataHelper + ';\n';
@@ -45,7 +48,15 @@ function adaptConverter(source) {
     '\nimport { renderAppAss } from ' + JSON.stringify(pathToFileURL(__filename).href) + ';\n';
 }
 
-function adaptXmlResponse(source) {
+function adaptDanmuResponse(source) {
+  // #633 wraps exported bytes with a cache tier. The initial #634 inline
+  // branch still expects the direct export. Only match that exact call site.
+  const inline = "const bundle = await convertFormatPayload(watermarkedData, 'danuni.v3.bundle', globals.envs, mode);";
+  if (source.includes("format === 'json+statsbundle'") && source.includes('return { converted, tier:') &&
+      source.includes("if (bundle?.type === 'binary')")) {
+    source = source.replace(inline, inline.replace('const bundle', 'const { converted: bundle }'));
+  }
+
   // Legacy fallback and previously cached Lite XML can bypass convertDanAny.
   const adapted = source.replace(/\breturn xmlResponse\((converted\.data|xmlData)\)/g,
     'return xmlResponse(cleanXmlText($1))');
@@ -57,7 +68,7 @@ function installExportHooks(coreDirectory) {
   const first = exportHooks.size === 0;
   const url = name => pathToFileURL(path.join(coreDirectory, 'utils', name)).href;
   exportHooks.set(url('dan-any.js'), adaptConverter);
-  exportHooks.set(url('danmu-util.js'), adaptXmlResponse);
+  exportHooks.set(url('danmu-util.js'), adaptDanmuResponse);
   if (!first) return;
   registerHooks({
     load(url, context, nextLoad) {

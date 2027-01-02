@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { serveDanAnyWeb } = require('./app-dan-any-web.js');
 
 function buildHeaders(req) {
   const headers = {};
@@ -342,6 +343,11 @@ function createHttpRoutes(options) {
       }
 
       const contentType = String(coreResponse.headers.get('content-type') || '').toLowerCase();
+      // A V3 bundle or protobuf cannot round-trip through UTF-8. Only XML
+      // and legacy text responses need the optional display overrides.
+      if (contentType && !contentType.includes('xml') && !contentType.startsWith('text/')) {
+        return toNodeResponse(coreResponse, res);
+      }
       const rawText = await coreResponse.text();
       const outText = contentType.includes('xml') || rawText.trimStart().startsWith('<')
         ? applyDanmuXmlOverrides(rawText, { offsetSec, fontSize })
@@ -485,6 +491,8 @@ function createHttpRoutes(options) {
           body = buffer.length ? buffer : undefined;
         }
         if (!guardSession(req, res, runtimeDataContext())) return;
+
+        if (rawPathname.startsWith('/ui/dan-any/') && await serveDanAnyWeb(req, res, rawPathname)) return;
 
         if (strippedPathname === '/__danmaku/prepare') {
           await danmakuCache.handlePrepare(req, res, fullUrl, clientIp, headers);

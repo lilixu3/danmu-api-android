@@ -38,12 +38,13 @@ object NodeProjectManager {
     const val CORE_RUNTIME_REQUIREMENTS_FILE = ".danmuapiapp-required-dependencies"
     internal const val DAN_ANY = "@dan-uni/dan-any"
     internal const val LEGACY_DAN_ANY = "@dan-uni/dan-any-ext-ass/node_modules/@dan-uni/dan-any"
-    private const val DAN_ANY_VERSION = "3.6.6"
+    private const val DAN_ANY_VERSION = "3.6.8"
+    private const val NATIVE_DOWNGRADE = "dist/exports/lite/plugins/native-downgrade/index.js"
     internal const val LEGACY_VERSION = "2.3.9"
 
     // Only releases with verified compatibility exports can satisfy old v2 cores.
     internal fun hasDanAnyBridge(version: String?): Boolean =
-        version in setOf("3.4.1", "3.4.2", "3.5.1", "3.6.5", "3.6.6")
+        version in setOf("3.4.1", "3.4.2", "3.5.1", "3.6.5", "3.6.6", "3.6.8")
 
     private val runtimeBundledDependencyVersions = linkedMapOf(
         "https-proxy-agent" to "7.0.6",
@@ -143,6 +144,7 @@ object NodeProjectManager {
         "@bokuweb/zstd-wasm/dist/common/index.node.js",
         "@bokuweb/zstd-wasm/dist/common/zstd.wasm",
         "base16384/lib/index.js",
+        "$DAN_ANY/$NATIVE_DOWNGRADE",
         "$LEGACY_DAN_ANY/package.json"
     ) + legacyBridgeFiles + listOf(DAN_ANY, "@ani-uni/dan-any", "@bufbuild/protobuf", "undici").flatMap { name ->
         runtimeDependencySentinelFiles.getValue(name).map { "$name/$it" }
@@ -656,6 +658,9 @@ object NodeProjectManager {
         if (installedVersion == null) return null
         if (installedVersion == runtimeBundledDependencyVersions[name] || (danAny && installedVersion.startsWith("3."))) {
             val packageDir = File(nodeModulesDir, name)
+            if (name == DAN_ANY && NpmVersionRange.isSatisfied(">=3.6.8", installedVersion) &&
+                !packageDir.resolve(NATIVE_DOWNGRADE).isFile
+            ) return null
             if (danAny && NpmVersionRange.isSatisfied(">=3.5.1", installedVersion)) {
                 if (!packageDir.resolve("dist/lite.js").isFile) return null
                 if (name == "@ani-uni/dan-any" && listOf("wasm", "gc.wasm").any {

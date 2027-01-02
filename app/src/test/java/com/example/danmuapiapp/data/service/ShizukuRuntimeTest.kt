@@ -5,8 +5,11 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +17,58 @@ import org.junit.rules.TemporaryFolder
 
 class ShizukuRuntimeTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun standardRemovalDoesNotReconnect() = runBlocking {
+        var removals = 0
+        stopShizukuService<Any>(
+            remove = { removals++ },
+            peek = { error("unexpected lookup") },
+            destroy = { error("unexpected destroy") }
+        )
+        assertEquals(1, removals)
+    }
+
+    @Test fun stellarRemovalDestroysOnlyTheExistingService() = runBlocking {
+        val running = Any()
+        val stopped = mutableListOf<Any>()
+        for (service in listOf(running, null)) {
+            stopShizukuService(
+                remove = { throw IllegalArgumentException("conn or args is null") },
+                peek = { service },
+                destroy = { stopped.add(it) }
+            )
+        }
+        assertEquals(listOf(running), stopped)
+    }
+
+    @Test fun unrelatedRemovalErrorsDoNotTriggerStellarFallback() {
+        for (failure in listOf(SecurityException("permission denied"), IllegalArgumentException("invalid tag"))) {
+            val thrown = assertThrows(RuntimeException::class.java) {
+                runBlocking {
+                    stopShizukuService<Any>(
+                        remove = { throw failure },
+                        peek = { error("unexpected lookup") },
+                        destroy = { error("unexpected destroy") }
+                    )
+                }
+            }
+            assertSame(failure, thrown)
+        }
+    }
+
+    @Test fun failedStellarDestroyIsReported() {
+        val failure = IllegalStateException("destroy failed")
+        val thrown = assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                stopShizukuService(
+                    remove = { throw IllegalArgumentException("conn or args is null") },
+                    peek = { Any() },
+                    destroy = { throw failure }
+                )
+            }
+        }
+        assertSame(failure, thrown)
+    }
 
     private fun stream(vararg files: Pair<String, ByteArray>): DataInputStream {
         val bytes = ByteArrayOutputStream()

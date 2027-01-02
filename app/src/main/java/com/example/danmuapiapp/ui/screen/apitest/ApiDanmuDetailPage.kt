@@ -100,6 +100,10 @@ internal fun ApiDanmuDetailPage(insight: DanmuInsight?, loading: Boolean, error:
                             onPreview = { previewBucketIndex = it }, onSelect = { bucketIndex = it; previewBucketIndex = -1 })
                         Spacer(Modifier.height(12.dp))
                     }
+                    if (data.entries.isNotEmpty()) item("detailedStats") {
+                        DanmuDetailedStats(insight.bundleStats, data)
+                        Spacer(Modifier.height(12.dp))
+                    }
                     item("filters") {
                         DanmuListControls(search, { search = it }, selectedMode, { mode = it.ordinal }, result.modeCounts,
                             result.sourceCounts, sources, { source -> sources = if (source in sources) sources - source else sources + source },
@@ -304,5 +308,3 @@ private fun DetailCommentRow(comment: DanmuCommentItem, last: Boolean, showSourc
         }
     }
 }
-
-private fun detailMode(mode: Int): String = when (mode) { 4 -> "底部"; 5 -> "顶部"; 6 -> "逆向"; 7 -> "高级"; 8 -> "代码"; else -> "滚动" }

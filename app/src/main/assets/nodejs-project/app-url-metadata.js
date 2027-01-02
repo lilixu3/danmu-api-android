@@ -19,6 +19,13 @@ const text = value => value == null ? '' : String(value).trim();
 const year = value => text(value).match(/(?:19|20)\d{2}/)?.[0] || '';
 const list = value => Array.isArray(value) ? value : [];
 const json = value => typeof value === 'string' ? JSON.parse(value) : value;
+// Node's JSON reviver exposes the original decimal token before Number rounding.
+function bilibiliId(key, value, context) {
+  if (typeof value === 'number' && /^(?:aid|cid|id|ep_id|season_id)$/.test(key) &&
+      /^[0-9]+$/.test(context?.source)) return context.source;
+  return value;
+}
+
 function platformFor(value) {
   try {
     const u = new URL(value);
@@ -144,8 +151,9 @@ async function loadCore(directory) {
     },
     async get(url) {
       const headers = { 'User-Agent': UA, Referer: new URL(url).origin + '/' };
-      if (platformFor(url)?.[0] === 'bilibili' && globals.bilibliCookie) headers.Cookie = globals.bilibliCookie;
-      const response = await http.httpGet(url, { headers, timeout: 8000, retries: 0 });
+      const rawData = platformFor(url)?.[0] === 'bilibili';
+      if (rawData && globals.bilibliCookie) headers.Cookie = globals.bilibliCookie;
+      const response = await http.httpGet(url, { headers, timeout: 8000, retries: 0, rawData });
       if (response?.status && (response.status < 200 || response.status >= 300)) throw new Error('Metadata HTTP failure');
       return response?.data;
     },
@@ -164,7 +172,11 @@ async function resolveUrlMetadata(inputUrl, deps) {
   if (!platform) return null;
   return (deps.run || ((_, action) => action()))(platform[0], async () => {
     let url = inputUrl;
-    const get = async target => json(await deps.get(target));
+    const get = async target => {
+      const value = await deps.get(target);
+      return platform[0] === 'bilibili' && typeof value === 'string'
+        ? JSON.parse(value, bilibiliId) : json(value);
+    };
     const source = await Promise.resolve().then(() => deps.source(platform[0])).catch(() => null);
     if (['b23.tv', 'bili2233.cn'].includes(new URL(url).hostname) && source?.resolveB23Link) {
       url = await source.resolveB23Link(url);

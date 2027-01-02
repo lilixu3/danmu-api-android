@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
@@ -21,9 +22,27 @@ import rikka.shizuku.Shizuku
 import java.io.DataOutputStream
 import java.io.File
 
+internal suspend fun <T : Any> stopShizukuService(
+    remove: () -> Unit,
+    peek: suspend () -> T?,
+    destroy: suspend (T) -> Unit
+) {
+    try {
+        remove()
+        return
+    } catch (e: IllegalArgumentException) {
+        // SDK 在 remove=true 时传空连接，Stellar 会拒绝这个参数。
+        if (e.message != "conn or args is null") throw e
+    }
+    // 划掉应用后仍能找到原服务。服务已退出时交给上层确认端口，不能为停止而新建服务。
+    val existing = peek() ?: return
+    destroy(existing)
+}
+
 /** 启停由 RuntimeRepository 串行化。界面退到后台或客户端死亡时不解绑。 */
 internal object ShizukuRuntime : ServiceConnection {
     @Volatile private var connecting: CompletableDeferred<IBinder>? = null
+    @Volatile private var disconnecting: CompletableDeferred<Unit>? = null
     private fun args(context: Context) = Shizuku.UserServiceArgs(
         ComponentName(context, ShizukuRuntimeService::class.java)
     ).tag("danmu.runtime").processNameSuffix("danmu_runtime")
@@ -35,22 +54,60 @@ internal object ShizukuRuntime : ServiceConnection {
 
     override fun onServiceDisconnected(name: ComponentName) {
         connecting?.completeExceptionally(IllegalStateException("Shizuku 独立服务已断开"))
+        disconnecting?.complete(Unit)
     }
 
-    private suspend fun bind(context: Context): IBinder = withContext(Dispatchers.Main.immediate) {
+    private suspend fun connect(context: Context, existingOnly: Boolean): IBinder? = withContext(Dispatchers.Main.immediate) {
         val pending = CompletableDeferred<IBinder>()
         connecting = pending
         try {
-            Shizuku.bindUserService(args(context), ShizukuRuntime)
-            withTimeoutOrNull(15_000L) { pending.await() } ?: error("连接 Shizuku 独立服务超时")
+            if (existingOnly) {
+                // Stellar 返回 0 也表示已连接。
+                if (Shizuku.peekUserService(args(context), ShizukuRuntime) < 0) return@withContext null
+            } else {
+                Shizuku.bindUserService(args(context), ShizukuRuntime)
+            }
+            val timeout = if (existingOnly) 3_000L else 15_000L
+            withTimeoutOrNull(timeout) { pending.await() } ?: error("连接 Shizuku 独立服务超时")
         } finally {
             connecting = null
         }
     }
 
-    fun stop(context: Context) {
+    suspend fun stop(context: Context) {
         check(ShizukuAccess.granted()) { "请先启动 Shizuku 并授予权限" }
-        Shizuku.unbindUserService(args(context), this, true)
+        stopShizukuService(
+            remove = { Shizuku.unbindUserService(args(context), this, true) },
+            peek = { connect(context, existingOnly = true) },
+            destroy = ::destroyExisting
+        )
+    }
+
+    private suspend fun destroyExisting(remote: IBinder) {
+        val exited = CompletableDeferred<Unit>()
+        disconnecting = exited
+        try {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                check(remote.transact(ShizukuRuntimeService.DESTROY, data, reply, 0)) {
+                    "独立服务未接受停止请求"
+                }
+                reply.readException()
+            } catch (_: DeadObjectException) {
+                // 服务可能在发回响应前已经退出。
+                return
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+            // 等待旧服务断开，避免立即重启时连回正在退出的实例。
+            check(withTimeoutOrNull(6_000L) { exited.await() } != null || !remote.isBinderAlive) {
+                "等待 Shizuku 独立服务断开超时"
+            }
+        } finally {
+            disconnecting = null
+        }
     }
 
     fun prepareData(context: Context, variant: String): File {
@@ -77,7 +134,7 @@ internal object ShizukuRuntime : ServiceConnection {
         val proof = PendingIntent.getBroadcast(
             context, 6513, Intent(context, NodeRecoveryReceiver::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val remote = bind(context)
+        val remote = checkNotNull(connect(context, existingOnly = false))
         val pipe = ParcelFileDescriptor.createPipe()
         pipe[1].use { writer ->
             pipe[0].use { reader ->

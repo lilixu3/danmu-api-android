@@ -68,10 +68,12 @@ test('import fallback is limited to exact suffixes in the active catalog', () =>
   const catalog = ['tencent.pb', 'xigua.pb', 'bili.pb'].map(format => ({
     format, type: 'binary', adapterId: 'dan_any.adapter.' + format.replace('.', '-')
   }));
+  catalog.push({ format: 'bili.pb.bstar', filename: 'bili.pb.bstar.pb', type: 'binary', adapterId: 'dan_any.adapter.bili-pb-bstar' });
   const resolve = (name, detected) => resolveExportAdapter(detected, name, catalog);
   assert.equal(resolve('episode.TENCENT.PB'), 'dan_any.adapter.tencent-pb');
   assert.equal(resolve('xigua.pb'), 'dan_any.adapter.xigua-pb');
   assert.equal(resolve('episode.bili.pb', 'dan_any.adapter.bili-pb-bstar'), 'dan_any.adapter.bili-pb');
+  assert.equal(resolve('episode.bili.pb.bstar.pb', 'dan_any.adapter.bili-pb'), 'dan_any.adapter.bili-pb-bstar');
   assert.equal(resolve('episode.xigua.pb', 'another'), 'another');
   for (const name of ['episode.unknown.pb', 'episode.pb', 'notxigua.pb', 'xigua.pb.json']) {
     assert.equal(resolve(name), undefined);
@@ -225,4 +227,33 @@ test('v3 routes both ASS names off-thread, preserves styles and leaves other for
     assert.ok(size >= 32);
   }
   assert.equal(convertDanAny({}, 'xml', {}), true);
+});
+
+test('inline statistics work with direct, tiered and upstream-corrected converters without a second export', async t => {
+  for (const [tiered, corrected] of [[false, false], [true, false], [true, true]]) {
+    const core = fs.mkdtempSync(path.join(os.tmpdir(), 'danmu-inline-'));
+    t.after(() => fs.rmSync(core, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(core, 'utils'));
+    fs.writeFileSync(path.join(core, 'package.json'), '{"type":"module"}');
+    const entry = path.join(core, 'utils', 'danmu-util.js');
+    const source = [
+      'export let calls = 0;',
+      'function convertFormatPayload(converted) { calls++;',
+      tiered ? 'return { converted, tier: "lite" }; }' : 'return converted; }',
+      'export async function reply(watermarkedData, format, globals={}, mode="lite") {',
+      "if (format === 'json+statsbundle') {",
+      (corrected ? 'const { converted: bundle }' : 'const bundle') +
+        " = await convertFormatPayload(watermarkedData, 'danuni.v3.bundle', globals.envs, mode);",
+      "if (bundle?.type === 'binary') return bundle.data; }",
+      'return null; }',
+    ].join('\n');
+    fs.writeFileSync(entry, source);
+    installExportHooks(core);
+    const api = await import(pathToFileURL(entry).href);
+    const payload = { type: 'binary', data: Buffer.from([0, 255, 132]) };
+    assert.equal(await api.reply(payload, 'json'), null);
+    assert.equal(await api.reply(payload, 'json+statsbundle'), payload.data);
+    assert.equal(api.calls, 1);
+    assert.equal(fs.readFileSync(entry, 'utf8'), source);
+  }
 });

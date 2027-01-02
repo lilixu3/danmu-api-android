@@ -186,3 +186,15 @@ test('Hongguo registers web VIDs with the core and preserves each unresolved pos
   assert.equal(older.episodes[2].unavailable,true);
   assert.equal(older.episodes[2].url,'');
 });
+
+test('Bilibili raw JSON preserves large AV, P and episode identifiers', async () => {
+  const raw = '{"code":0,"data":{"bvid":"BV11xX5BjECL","aid":9007199254740993,"title":"大编号","pages":[{"cid":9007199254740992,"page":1},{"cid":9007199254740993,"page":2}]}}';
+  const result = await resolveUrlMetadata('https://www.bilibili.com/video/av9007199254740993?p=2', deps(raw));
+  assert.equal(result.selectedEpisodeId, '9007199254740993');
+  assert.deepEqual(result.episodes.map(e => e.id), ['9007199254740992', '9007199254740993']);
+  const season = '{"code":0,"result":{"title":"剧集","season_id":9007199254740993,"episodes":[{"id":9007199254740995,"title":"1"}]}}';
+  const ss = await resolveUrlMetadata('https://www.bilibili.com/bangumi/play/ss9007199254740993', deps(season));
+  assert.equal(ss.episodes[0].id, '9007199254740995');
+  const ep = await resolveUrlMetadata('https://www.bilibili.com/bangumi/play/ep9007199254740995', deps(season));
+  assert.equal(ep.selectedEpisodeId, '9007199254740995');
+});

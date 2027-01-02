@@ -56,7 +56,8 @@ data class DanmuInsight(
     val year: String = "",
     val resolvedEpisodeLabel: String = "",
     val matchedFileName: String = "",
-    val matchedApiBase: String = ""
+    val matchedApiBase: String = "",
+    val bundleStats: DanmuBundleStats = DanmuBundleStats()
 )
 
 data class TextPreview(

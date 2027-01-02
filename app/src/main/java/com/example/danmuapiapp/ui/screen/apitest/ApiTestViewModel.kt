@@ -219,8 +219,8 @@ class ApiTestViewModel @Inject constructor(
     fun danmuRequestUrl(baseUrl: String, insight: DanmuInsight): String {
         val base = requestExecutor.resolveApiBaseUrl(baseUrl).orEmpty()
         return when (val target = insight.exportTarget) {
-            is DanmuExportTarget.Episode -> "$base/api/v2/comment/${target.episodeId}?format=json&duration=true"
-            is DanmuExportTarget.VideoUrl -> "$base/api/v2/comment?url=${requestExecutor.urlEncode(target.url)}&format=json&duration=true"
+            is DanmuExportTarget.Episode -> "$base/api/v2/comment/${target.episodeId}?$DANMU_DETAIL_QUERY"
+            is DanmuExportTarget.VideoUrl -> "$base/api/v2/comment?url=${requestExecutor.urlEncode(target.url)}&$DANMU_DETAIL_QUERY"
             null -> ""
         }
     }

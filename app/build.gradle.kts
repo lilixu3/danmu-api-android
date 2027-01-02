@@ -218,6 +218,7 @@ dependencies {
 
     // Serialization
     implementation(libs.serialization.json)
+    implementation(libs.serialization.protobuf)
 
     // Network
     implementation(libs.okhttp)

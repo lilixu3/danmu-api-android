@@ -253,6 +253,7 @@ class NodeProjectManagerRuntimeDependencyTest {
                 """{"@dan-uni/dan-any":"^2.3.9","@dan-uni/dan-any-ext-ass":"2.2.3"}""",
                 """{"@dan-uni/dan-any":"^3.4.1","@ani-uni/dan-any":"^3.4.1"}""",
                 """{"@dan-uni/dan-any":"^3.4.2","@ani-uni/dan-any":"^3.4.2"}""",
+                """{"@dan-uni/dan-any":"^3.6.8","@ani-uni/dan-any":"^3.6.8"}""",
                 """{"@dan-uni/dan-any":"^3.6.6","@ani-uni/dan-any":"^3.6.6"}"""
             )) {
                 pkg.writeText("""{"dependencies":$spec}""")

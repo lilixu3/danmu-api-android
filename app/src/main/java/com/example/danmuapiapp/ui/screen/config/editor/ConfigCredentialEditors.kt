@@ -62,13 +62,23 @@ import java.util.Locale
 internal fun AiApiKeyEditor(
     value: String,
     onValueChange: (String) -> Unit,
-    onVerifyAiConnectivity: suspend (String) -> Result<AiConnectivityVerifyResult>,
+    aiSettings: AiTestSettings,
+    onVerifyAiConnectivity: suspend (String, AiTestSettings) -> Result<AiConnectivityVerifyResult>,
 ) {
     val scope = rememberCoroutineScope()
     var showKey by remember { mutableStateOf(false) }
     var verifyLoading by remember { mutableStateOf(false) }
     var verifyResult by remember { mutableStateOf<AiConnectivityVerifyResult?>(null) }
     var verifyError by remember { mutableStateOf<String?>(null) }
+
+    var testSettings by remember(aiSettings) { mutableStateOf(aiSettings) }
+    var showSettings by remember { mutableStateOf(false) }
+    var selectProtocol by remember { mutableStateOf(false) }
+    fun updateSettings(next: AiTestSettings) {
+        testSettings = next
+        verifyError = null
+        verifyResult = null
+    }
 
     val statusTitle = when {
         value.isBlank() -> "未配置"
@@ -95,7 +105,7 @@ internal fun AiApiKeyEditor(
         verifyLoading = true
         verifyError = null
         scope.launch {
-            val result = onVerifyAiConnectivity(apiKey)
+            val result = onVerifyAiConnectivity(apiKey, testSettings)
             verifyLoading = false
             result.onSuccess {
                 verifyResult = it
@@ -125,6 +135,7 @@ internal fun AiApiKeyEditor(
                     verifyError = null
                     verifyResult = null
                 },
+                enabled = !verifyLoading,
                 label = { Text("API Key 值") },
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
@@ -142,10 +153,39 @@ internal fun AiApiKeyEditor(
             )
 
             Text(
-                "支持 OpenAI 兼容的 API，需配合 AI_BASE_URL 和 AI_MODEL 配置使用；测试使用当前输入值，不必先保存配置。",
+                if (aiSettings.protocols.isEmpty()) "使用 OpenAI 兼容接口。测试会向配置的地址发送当前密钥，可能产生费用。"
+                else "支持 OpenAI、SystemOne（Jev）和 Gemini Decision。测试会向所选地址发送当前密钥，可能产生费用。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            TextButton(onClick = { showSettings = !showSettings }) {
+                Text(if (showSettings) "收起测试参数" else "查看或修改测试参数")
+            }
+            if (showSettings) {
+                if (testSettings.protocols.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(onClick = { selectProtocol = true }, enabled = !verifyLoading) {
+                            Text("协议 · " + testSettings.provider)
+                            Icon(Icons.Rounded.ArrowDropDown, null)
+                        }
+                        DropdownMenu(expanded = selectProtocol, onDismissRequest = { selectProtocol = false }) {
+                            testSettings.protocols.forEach { provider ->
+                                DropdownMenuItem(text = { Text(provider) }, onClick = {
+                                    selectProtocol = false
+                                    updateSettings(testSettings.copy(provider = provider))
+                                })
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(testSettings.baseUrl, { updateSettings(testSettings.copy(baseUrl = it)) },
+                    label = { Text("接口地址") }, singleLine = true, enabled = !verifyLoading,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(testSettings.model, { updateSettings(testSettings.copy(model = it)) },
+                    label = { Text("模型名称") }, singleLine = true, enabled = !verifyLoading,
+                    modifier = Modifier.fillMaxWidth())
+                Text("参数仅用于本次测试，留空沿用核心配置。保存只会更新密钥。", style = MaterialTheme.typography.bodySmall)
+            }
 
             AppGlassSurface(
                 shape = RoundedCornerShape(12.dp),

@@ -90,6 +90,8 @@ async function importRuntimePackage(specifier) {
   return import(pathToFileURL(resolve(dirname(packageJson), target)).href);
 }
 
+const downgrade = await importRuntimePackage('@dan-uni/dan-any/lite/plugins/native-downgrade');
+assert.equal(typeof downgrade.nativeDowngradeLiteSync, 'function');
 const catalog = await importRuntimePackage('@dan-uni/dan-any/adapters/catalog');
 const core = await importRuntimePackage('@dan-uni/dan-any/core/dan_any');
 const danuniPb = await importRuntimePackage('@dan-uni/dan-any/adapters/danuni/v2-pb');

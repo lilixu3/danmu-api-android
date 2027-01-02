@@ -55,7 +55,10 @@ function prepareExportData(data, format) {
 function resolveExportAdapter(detected, filename, catalog) {
   const name = String(filename || '').toLowerCase();
   const matches = ext => ext && (name === ext || name.endsWith('.' + ext));
-  if (detected && !(detected === 'dan_any.adapter.bili-pb-bstar' && matches('bili.pb'))) return detected;
+  // These two wire formats can both pass detection for the same payload.
+  const ambiguousBili = detected === 'dan_any.adapter.bili-pb-bstar' && matches('bili.pb') ||
+    detected === 'dan_any.adapter.bili-pb' && (matches('bili.pb.bstar.pb') || matches('bili.pb.bstar'));
+  if (detected && !ambiguousBili) return detected;
   const entry = catalog.find(item => item.type === 'binary'
     ? matches(item.format) || matches(item.filename)
     : item.format === 'generic.delimited' && matches('generic.delimited.csv'));

@@ -165,7 +165,13 @@ fun ConfigScreen(
             onGenerateBiliQr = { viewModel.generateBilibiliQr() },
             onPollBiliQr = { key -> viewModel.pollBilibiliQr(key) },
             onVerifyBiliCookie = { cookie -> viewModel.verifyBilibiliCookie(cookie) },
-            onVerifyAiConnectivity = { apiKey -> viewModel.verifyAiConnectivity(apiKey) },
+            aiSettings = AiTestSettings(
+                protocols = catalog.firstOrNull { it.key == "AI_PROVIDER" }?.options.orEmpty(),
+                provider = envVars["AI_PROVIDER"].orEmpty().trim().lowercase().ifBlank { "openai" },
+                baseUrl = envVars["AI_BASE_URL"].orEmpty(),
+                model = envVars["AI_MODEL"].orEmpty()
+            ),
+            onVerifyAiConnectivity = viewModel::verifyAiConnectivity,
             dandanplayAccount = envVars[KEY_DANDANPLAY_ACCOUNT].orEmpty(),
             onVerifyDandanplayAccount = { account, password ->
                 viewModel.verifyDandanplayAccount(account, password)

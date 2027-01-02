@@ -30,7 +30,7 @@ class ShizukuRuntimeService @JvmOverloads constructor(
     companion object {
         const val DESCRIPTOR = "danmu.node.runtime"
         const val START = IBinder.FIRST_CALL_TRANSACTION
-        private const val DESTROY = 16777115
+        internal const val DESTROY = 16777115 // Shizuku UserService 标准销毁事务
     }
 
     private val handler = Handler(Looper.getMainLooper())

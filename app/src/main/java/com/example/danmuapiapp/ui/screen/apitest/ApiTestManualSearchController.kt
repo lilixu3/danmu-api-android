@@ -277,9 +277,9 @@ internal class ApiTestManualSearchController(
         val isDirectUrlEpisode = episode.directUrl.isNotBlank()
         val sourceUrl = episode.sourceUrl.trim()
         val primaryUrl = if (isDirectUrlEpisode) {
-            "$base/api/v2/comment?url=${executor.urlEncode(episode.directUrl)}&format=json&duration=true"
+            "$base/api/v2/comment?url=${executor.urlEncode(episode.directUrl)}&$DANMU_DETAIL_QUERY"
         } else {
-            "$base/api/v2/comment/${episode.episodeId}?format=json&duration=true"
+            "$base/api/v2/comment/${episode.episodeId}?$DANMU_DETAIL_QUERY"
         }
 
         manualDanmuJob = scope.launch {
@@ -300,7 +300,7 @@ internal class ApiTestManualSearchController(
                 sourceUrl.isNotBlank() && !sourceUrl.startsWith("hongguo:v1:") &&
                 primaryResult.isFailure
             val result = if (usedSourceUrlFallback) {
-                val fallbackUrl = "$base/api/v2/comment?url=${executor.urlEncode(sourceUrl)}&format=json&duration=true"
+                val fallbackUrl = "$base/api/v2/comment?url=${executor.urlEncode(sourceUrl)}&$DANMU_DETAIL_QUERY"
                 executor.executeLoggedDanmuGet(
                     scene = "弹幕测试/来源URL兜底",
                     url = fallbackUrl

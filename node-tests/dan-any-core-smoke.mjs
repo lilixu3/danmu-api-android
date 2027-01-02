@@ -26,7 +26,11 @@ try {
   mkdirSync(samples, { recursive: true });
   const save = (name, data) => writeFileSync(join(samples, name), data, { flag: 'wx' });
   save('json', JSON.stringify(input));
-  assert.equal(danAnyFormatCatalog.length, 32);
+  // Older cores expose 32 adapters. 3.6.8 adds jcy and dongmanguo.
+  const formats = new Set(danAnyFormatCatalog.map(entry => entry.format));
+  assert.equal(formats.size, danAnyFormatCatalog.length);
+  assert.equal(formats.has('jcy.json'), formats.has('dongmanguo.json'));
+  assert.equal(formats.size, formats.has('jcy.json') ? 34 : 32);
   for (const { format } of [...danAnyFormatCatalog, { format: 'xml' }, { format: 'ass' }]) {
     const out = await convertDanAny(input, format, { assResolution: '720p' });
     if (format === 'ass') assert.match(out.data, /PlayResX: 1280/);
@@ -47,7 +51,7 @@ try {
       setDanAnyBackendForTest('auto');
     }
   }
-  console.log('35 core exports and binary/CSV JS/WASM imports OK');
+  console.log(formats.size + 3, 'core exports and binary/CSV JS/WASM imports OK');
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

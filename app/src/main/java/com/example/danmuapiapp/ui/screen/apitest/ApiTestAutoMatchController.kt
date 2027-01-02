@@ -114,7 +114,7 @@ internal class ApiTestAutoMatchController(
                 return@launch
             }
 
-            val commentUrl = "$base/api/v2/comment/${selection.commentId}?format=json&duration=true"
+            val commentUrl = "$base/api/v2/comment/${selection.commentId}?$DANMU_DETAIL_QUERY"
             val commentStartedAt = System.currentTimeMillis()
             val commentResult = executor.executeGet(commentUrl)
             val commentElapsed = (System.currentTimeMillis() - commentStartedAt).coerceAtLeast(0L)
@@ -171,7 +171,7 @@ internal class ApiTestAutoMatchController(
         base: String,
         inputUrl: String
     ) {
-        val commentUrl = "$base/api/v2/comment?url=${executor.urlEncode(inputUrl)}&format=json&duration=true"
+        val commentUrl = "$base/api/v2/comment?url=${executor.urlEncode(inputUrl)}&$DANMU_DETAIL_QUERY"
 
         scope.launch {
             isAutoMatching = true

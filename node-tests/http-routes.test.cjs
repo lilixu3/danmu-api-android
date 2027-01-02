@@ -362,3 +362,42 @@ test('local ping is read-only and cannot be forwarded', async () => {
     assert.deepEqual(state.accessRecords, []);
   });
 });
+
+test('statistics assets are served after device and session guards with matching cache validators', async () => {
+  const root = '/ui/dan-any/';
+  await withServer({}, async ({ state }, base) => {
+    for (const name of ['dan-any-stats-bridge.js', 'dan-any-lite.js', 'dan-any-full.js', 'dan-any-full.wasm', 'dan-any-full.gc.wasm']) {
+      const wasm = name.endsWith('.wasm');
+      const response = await fetch(base + root + name);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), wasm ? 'application/wasm' : 'text/javascript; charset=utf-8');
+      const file = path.join(runtimeRoot, wasm ? 'node_modules/@ani-uni/dan-any/moonbit-dist/full' : '', name);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), fs.readFileSync(file));
+      const tag = response.headers.get('etag');
+      assert.ok(tag);
+      const cached = await fetch(base + root + name, { headers: { 'if-none-match': tag } });
+      assert.equal(cached.status, 304);
+    }
+    for (const name of ['package.json', 'app-management.js', 'extra/dan-any-full.js', '%2e%2e%2fconfig']) {
+      assert.equal((await fetch(base + root + name)).status, 404);
+    }
+    assert.equal(state.coreCalls.length, 0);
+  });
+  await withServer({ evaluate: () => ({ allowed: false }) }, async (_, base) => {
+    assert.equal((await fetch(base + root + 'dan-any-lite.js')).status, 403);
+  });
+  await withServer({ guardResults: [true, false] }, async (_, base) => {
+    assert.equal((await fetch(base + root + 'dan-any-lite.js')).status, 409);
+  });
+});
+
+test('time and font overrides preserve binary statistics bytes', async () => {
+  const bytes = Buffer.from([0, 0x80, 0xff, 0x3c, 0x69, 0xc0, 0, 9]);
+  await withServer({
+    handler: async () => new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }),
+  }, async (_, base) => {
+    const r = await fetch(base + '/token/api/v2/comment/1?format=json&statsbundle=true&offset=1&fontSize=30');
+    assert.equal(r.status, 200);
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()), bytes);
+  });
+});

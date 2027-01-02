@@ -36,7 +36,8 @@ internal fun EnvVarEditDialog(
     onGenerateBiliQr: suspend () -> Result<BilibiliQrGenerateResult>,
     onPollBiliQr: suspend (String) -> Result<BilibiliQrPollResult>,
     onVerifyBiliCookie: suspend (String) -> Result<BilibiliCookieVerifyResult>,
-    onVerifyAiConnectivity: suspend (String) -> Result<AiConnectivityVerifyResult>,
+    aiSettings: AiTestSettings,
+    onVerifyAiConnectivity: suspend (String, AiTestSettings) -> Result<AiConnectivityVerifyResult>,
     dandanplayAccount: String,
     onVerifyDandanplayAccount: suspend (String, String) -> Result<DandanplayVerifyResult>,
     onFetchRecentAnimeCache: suspend () -> Result<List<AnimeCacheItem>>,
@@ -148,6 +149,7 @@ internal fun EnvVarEditDialog(
                         AiApiKeyEditor(
                             value = value,
                             onValueChange = { value = it },
+                            aiSettings = aiSettings,
                             onVerifyAiConnectivity = onVerifyAiConnectivity
                         )
                         true

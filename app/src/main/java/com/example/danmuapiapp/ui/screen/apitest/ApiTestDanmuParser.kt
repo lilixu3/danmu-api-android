@@ -11,7 +11,7 @@ private const val DEFAULT_PREVIEW_LIMIT = 12_000
 private const val DANMU_PREVIEW_LIMIT = 4_000
 private const val PRETTY_PRINT_SAFE_LIMIT = 200_000
 private val COMMENT_TEXT_KEYS = listOf("m", "text", "content", "body", "message", "msg", "danmu")
-private val COMMENT_TIME_KEYS = listOf("time", "progress", "seconds", "position", "playTime", "timeline", "offset")
+private val COMMENT_TIME_KEYS = listOf("time", "t", "progress", "seconds", "position", "playTime", "timeline", "offset")
 private val COMMENT_MODE_KEYS = listOf("mode", "type", "ct", "positionType")
 private val COMMENT_COLOR_KEYS = listOf("color", "colorValue", "rgb")
 private val DURATION_HINT_REGEX = Regex("(duration|video.*time|play.*time|length)", RegexOption.IGNORE_CASE)
@@ -102,6 +102,7 @@ internal fun parseDanmuInsight(
         heatBuckets = heatBuckets,
         highMoments = highMoments,
         comments = comments,
+        bundleStats = decodeDanmuBundleStats((root as? JSONObject)?.optString("statsBundle")),
         posterUrl = posterUrl,
         year = year,
         resolvedEpisodeLabel = resolvedEpisodeLabel
@@ -333,7 +334,7 @@ private fun parseCommentPMetadata(parts: List<String>): CommentPMetadata {
             sourceId = parts.getOrNull(7).orEmpty()
         )
 
-        parts.size >= 4 -> CommentPMetadata(
+        parts.size >= 3 -> CommentPMetadata(
             timeSeconds = timeSeconds,
             mode = mode,
             colorValue = parseColorValue(parts.getOrNull(2).orEmpty()),
@@ -392,7 +393,7 @@ private fun parseMode(obj: JSONObject): Int {
 
 private fun normalizeModeValue(raw: Int): Int {
     return when (raw) {
-        4, 5 -> raw
+        in 1..9 -> raw
         else -> 1
     }
 }
@@ -409,14 +410,17 @@ private fun normalizeTimeValue(
     }
 }
 
-private fun parseColorValue(raw: String): Long? {
+private fun parseColorValue(raw: String): Long? =
+    parseRawColor(raw)?.takeIf { it in 0L..0xffffffffL }
+
+private fun parseRawColor(raw: String): Long? {
     val text = raw.trim()
     if (text.isEmpty()) return null
     if (text.startsWith("#")) {
         return text.removePrefix("#").toLongOrNull(16)
     }
     if (text.startsWith("0x", ignoreCase = true)) {
-        return text.removePrefix("0x").toLongOrNull(16)
+        return text.drop(2).toLongOrNull(16)
     }
 
     // 核心 comment/json 的颜色主格式是十进制字符串，必须优先按十进制读取。
@@ -433,8 +437,8 @@ private fun readColorValue(obj: JSONObject): Long? {
     COMMENT_COLOR_KEYS.forEach { key ->
         if (!obj.has(key)) return@forEach
         when (val value = obj.opt(key)) {
-            is Number -> value.toLong().takeIf { it > 0L }?.let { return it }
-            is String -> parseColorValue(value)?.takeIf { it > 0L }?.let { return it }
+            is Number -> value.toLong().takeIf { it in 0L..0xffffffffL }?.let { return it }
+            is String -> parseColorValue(value)?.let { return it }
             is JSONObject -> readColorValue(value)?.let { return it }
         }
     }
@@ -445,7 +449,7 @@ private fun readColorValue(obj: JSONObject): Long? {
 }
 
 private fun toColorHex(value: Long?): String {
-    if (value == null || value <= 0L) return "#FFFFFF"
+    if (value == null || value < 0L) return "#FFFFFF"
     return "#" + value.toString(16).uppercase().padStart(6, '0').takeLast(6)
 }
 
